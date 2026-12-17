@@ -4,7 +4,6 @@ import {
   BookOpen,
   Compass,
   FileText,
-  GraduationCap,
   Library,
 } from "lucide-react";
 
@@ -14,9 +13,14 @@ export default function Navbar() {
       {/* Main Top Bar */}
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
         <Link href="/" className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm">
-            <GraduationCap className="h-5 w-5" />
-          </div>
+            <div className="w-10 h-10 rounded-xl bg-white border border-gray-100 p-1 shadow-sm flex items-center justify-center overflow-hidden shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="https://bodhsetu.in/icon.png"
+                alt="BodhSetu"
+                className="w-full h-full object-contain"
+              />
+            </div>
           <div>
             <span className="block text-base font-extrabold leading-tight tracking-tight text-slate-900">
               BodhSetu <span className="text-blue-600">Topics</span>
