@@ -4,166 +4,247 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookMarked,
-  FileCheck2,
+  Clock,
+  FileText,
   Layers,
   Library,
   ScrollText,
-  Sparkles,
 } from "lucide-react";
 import Navbar from "./components/Navbar";
 import { getAllSubjects } from "../sanity/lib/queries";
 
 export const metadata: Metadata = {
-  title: "BodhSetu Topics — Free Computer Science & Engineering Tutorials",
+  title: "BodhSetu Topics — Free Engineering & Computer Science Study Guides",
   description:
-    "Explore structured unit-wise syllabus, step-by-step tutorials, code examples, handwritten notes, PYQs, and free books across CS, Data Science, AI, and Engineering.",
+    "Unit-wise syllabus, clear concept explanations, code examples, and exam-focused tutorials across Computer Science, Data Science, AI, and Engineering.",
 };
 
-const COLOR_STYLES: Record<
+const ACCENT_STYLES: Record<
   string,
-  { bg: string; border: string; button: string }
+  {
+    topBar: string;
+    tag: string;
+    hoverBorder: string;
+    cta: string;
+  }
 > = {
   blue: {
-    bg: "from-blue-600 to-indigo-600",
-    border: "hover:border-blue-400",
-    button: "text-blue-700 group-hover:text-blue-800",
+    topBar: "bg-blue-600",
+    tag: "bg-blue-50 text-blue-700 border-blue-100",
+    hoverBorder: "hover:border-blue-300",
+    cta: "text-blue-700 group-hover:text-blue-800",
   },
   green: {
-    bg: "from-emerald-600 to-teal-600",
-    border: "hover:border-emerald-400",
-    button: "text-emerald-700 group-hover:text-emerald-800",
-  },
-  orange: {
-    bg: "from-orange-500 to-amber-600",
-    border: "hover:border-orange-400",
-    button: "text-orange-700 group-hover:text-orange-800",
-  },
-  purple: {
-    bg: "from-purple-600 to-violet-600",
-    border: "hover:border-purple-400",
-    button: "text-purple-700 group-hover:text-purple-800",
-  },
-  amber: {
-    bg: "from-amber-500 to-yellow-600",
-    border: "hover:border-amber-400",
-    button: "text-amber-700 group-hover:text-amber-800",
-  },
-  rose: {
-    bg: "from-rose-600 to-pink-600",
-    border: "hover:border-rose-400",
-    button: "text-rose-700 group-hover:text-rose-800",
+    topBar: "bg-emerald-600",
+    tag: "bg-emerald-50 text-emerald-700 border-emerald-200/70",
+    hoverBorder: "hover:border-emerald-300",
+    cta: "text-emerald-700 group-hover:text-emerald-800",
   },
   teal: {
-    bg: "from-teal-600 to-cyan-600",
-    border: "hover:border-teal-400",
-    button: "text-teal-700 group-hover:text-teal-800",
+    topBar: "bg-teal-600",
+    tag: "bg-teal-50 text-teal-700 border-teal-200/70",
+    hoverBorder: "hover:border-teal-300",
+    cta: "text-teal-700 group-hover:text-teal-800",
+  },
+  amber: {
+    topBar: "bg-amber-500",
+    tag: "bg-amber-50 text-amber-800 border-amber-200/80",
+    hoverBorder: "hover:border-amber-300",
+    cta: "text-amber-700 group-hover:text-amber-800",
+  },
+  orange: {
+    topBar: "bg-amber-600",
+    tag: "bg-amber-50 text-amber-800 border-amber-200/80",
+    hoverBorder: "hover:border-amber-300",
+    cta: "text-amber-700 group-hover:text-amber-800",
+  },
+  purple: {
+    topBar: "bg-slate-800",
+    tag: "bg-slate-100 text-slate-700 border-slate-200",
+    hoverBorder: "hover:border-slate-400",
+    cta: "text-slate-800 group-hover:text-slate-950",
+  },
+  rose: {
+    topBar: "bg-rose-600",
+    tag: "bg-rose-50 text-rose-700 border-rose-200/70",
+    hoverBorder: "hover:border-rose-300",
+    cta: "text-rose-700 group-hover:text-rose-800",
   },
 };
 
+function isSafeSlug(slug?: string | null): slug is string {
+  return typeof slug === "string" && /^[a-z0-9-]+$/i.test(slug.trim());
+}
+
 export default async function TopicsExplorePage() {
-  const subjects = await getAllSubjects();
+  const rawSubjects = await getAllSubjects().catch(() => []);
+  const subjects = Array.isArray(rawSubjects)
+    ? rawSubjects.filter((s) => s && isSafeSlug(s.slug))
+    : [];
+
+  const totalUnits = subjects.reduce(
+    (sum, s) => sum + (Number(s.unitCount) || 0),
+    0
+  );
+  const totalTopics = subjects.reduce(
+    (sum, s) => sum + (Number(s.topicCount) || 0),
+    0
+  );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
       <Navbar />
 
-      {/* Hero Section */}
-      <section className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-          <div className="max-w-3xl">
-            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1 text-xs font-bold text-emerald-700">
-              <Sparkles className="h-3.5 w-3.5" />
-              100% Free Structured Learning Hub
+      {/* Editorial Hero Section */}
+      <section className="border-b border-slate-200/80 bg-white">
+        <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+          <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-2xl">
+              <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
+                BodhSetu Study Guides
+              </p>
+              <h1 className="mt-2.5 text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl lg:text-[42px] lg:leading-[1.12]">
+                Structured subject guides, built for university exams.
+              </h1>
+              <p className="mt-3.5 text-sm leading-relaxed text-slate-600 sm:text-base">
+                Unit-wise syllabus breakdowns, worked code examples, and
+                concise topic explanations written for fast revision and clear
+                fundamentals.
+              </p>
             </div>
-            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-5xl">
-              Master Every Subject,{" "}
-              <span className="bg-gradient-to-r from-blue-600 to-emerald-600 bg-clip-text text-transparent">
-                Topic by Topic
-              </span>
-            </h1>
-            <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg">
-              Clear explanations, complete unit-wise syllabus, code examples,
-              and exam-important questions — designed for fast revision and deep
-              understanding.
-            </p>
+
+            {subjects.length > 0 && (
+              <div className="grid grid-cols-3 divide-x divide-slate-200/80 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-2 py-3 sm:w-fit">
+                <div className="px-4 text-center sm:text-left">
+                  <div className="text-lg font-extrabold text-slate-950 tabular-nums sm:text-xl">
+                    {subjects.length}
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-500">
+                    {subjects.length === 1 ? "Subject" : "Subjects"}
+                  </div>
+                </div>
+                <div className="px-4 text-center sm:text-left">
+                  <div className="text-lg font-extrabold text-slate-950 tabular-nums sm:text-xl">
+                    {totalUnits}
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-500">
+                    Units
+                  </div>
+                </div>
+                <div className="px-4 text-center sm:text-left">
+                  <div className="text-lg font-extrabold text-blue-600 tabular-nums sm:text-xl">
+                    {totalTopics}
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-500">
+                    Guides
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
 
-      {/* Explore Subject Cards Grid */}
-      <main className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="mb-8 flex items-end justify-between">
+      {/* Main Content */}
+      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-2xl font-extrabold text-slate-900">
+            <h2 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">
               Explore Subjects
             </h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Pick a subject to view its complete syllabus, reference books, and
-              step-by-step tutorials.
+            <p className="mt-1 text-xs text-slate-500 sm:text-sm">
+              Pick a subject to open its unit-wise syllabus, recommended books,
+              and topic guides.
             </p>
           </div>
-          <span className="hidden rounded-full bg-slate-200/80 px-3 py-1 text-xs font-bold text-slate-700 sm:inline-block">
-            {subjects.length} {subjects.length === 1 ? "Subject" : "Subjects"} Available
+          <span className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-600 tabular-nums">
+            {subjects.length}{" "}
+            {subjects.length === 1 ? "Subject" : "Subjects"}
           </span>
         </div>
 
         {subjects.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
-            <p className="text-lg font-bold text-slate-800">
+            <p className="text-base font-bold text-slate-800">
               No subjects published yet
             </p>
-            <p className="mt-2 text-sm text-slate-500">
+            <p className="mt-1.5 text-xs text-slate-500 sm:text-sm">
               Publish your first subject from{" "}
-              <Link href="/studio" className="font-bold text-blue-600 underline">
-                BodhSetu Enterprise Studio
+              <Link
+                href="/studio"
+                className="font-semibold text-blue-600 underline hover:text-blue-700"
+              >
+                BodhSetu Studio
               </Link>
               .
             </p>
           </div>
         ) : (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {subjects.map((subject) => {
               const style =
-                COLOR_STYLES[subject.cardColor || "blue"] || COLOR_STYLES.blue;
+                ACCENT_STYLES[subject.cardColor || "blue"] ||
+                ACCENT_STYLES.blue;
+              const unitCount = Number(subject.unitCount) || 0;
+              const topicCount = Number(subject.topicCount) || 0;
+              const hasTopics = topicCount > 0;
+
               return (
                 <Link
                   key={subject._id}
                   href={`/${subject.slug}`}
-                  className={`group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg ${style.border}`}
+                  className={`group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${style.hoverBorder}`}
                 >
-                  <div
-                    className={`bg-gradient-to-r ${style.bg} px-6 py-5 text-white`}
-                  >
-                    <span className="inline-block rounded-full bg-white/20 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider backdrop-blur-sm">
-                      {subject.branchTag || "Computer Science"}
-                    </span>
-                    <h3 className="mt-3 text-xl font-extrabold leading-snug">
-                      {subject.title}
-                    </h3>
-                  </div>
+                  {/* Subtle Top Accent Bar */}
+                  <div className={`h-1 w-full ${style.topBar}`} />
 
-                  <div className="flex flex-1 flex-col justify-between p-6">
-                    <p className="line-clamp-3 text-sm leading-relaxed text-slate-600">
-                      {subject.shortDescription ||
-                        "Complete structured syllabus, key concepts, and exam-ready tutorials."}
-                    </p>
+                  <div className="flex flex-1 flex-col justify-between p-5 sm:p-6">
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={`inline-block rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${style.tag}`}
+                        >
+                          {subject.branchTag || "Computer Science"}
+                        </span>
+
+                        {!hasTopics && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                            <Clock className="h-3 w-3" />
+                            Syllabus only
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="mt-3.5 text-lg font-bold leading-snug tracking-tight text-slate-950 group-hover:text-blue-700 transition-colors">
+                        {subject.title}
+                      </h3>
+
+                      <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-slate-600 sm:text-sm">
+                        {subject.shortDescription ||
+                          "Complete structured syllabus, key concepts, and exam-ready topic explanations."}
+                      </p>
+                    </div>
 
                     <div className="mt-6">
-                      <div className="flex items-center gap-4 border-t border-slate-100 pt-4 text-xs font-semibold text-slate-500">
-                        <span className="flex items-center gap-1.5">
-                          <Layers className="h-4 w-4 text-slate-400" />
-                          {subject.unitCount || 0} Units
+                      <div className="flex items-center gap-4 border-t border-slate-100 pt-3.5 text-xs font-medium text-slate-500 tabular-nums">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Layers className="h-3.5 w-3.5 text-slate-400" />
+                          {unitCount} {unitCount === 1 ? "Unit" : "Units"}
                         </span>
-                        <span className="flex items-center gap-1.5">
-                          <BookMarked className="h-4 w-4 text-slate-400" />
-                          {subject.topicCount || 0} Topics
+                        <span className="inline-flex items-center gap-1.5">
+                          <BookMarked className="h-3.5 w-3.5 text-slate-400" />
+                          {hasTopics
+                            ? `${topicCount} ${
+                                topicCount === 1 ? "Topic" : "Topics"
+                              }`
+                            : "Topics soon"}
                         </span>
                       </div>
 
                       <div
-                        className={`mt-4 inline-flex items-center gap-1.5 text-sm font-bold ${style.button}`}
+                        className={`mt-3.5 inline-flex items-center gap-1.5 text-xs font-semibold sm:text-sm ${style.cta}`}
                       >
-                        Explore Subject
+                        {hasTopics ? "Explore Subject" : "View Syllabus"}
                         <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
                       </div>
                     </div>
@@ -174,104 +255,102 @@ export default async function TopicsExplorePage() {
           </div>
         )}
 
-        {/* High-Value Ecosystem Showcase (Curiosity & Value First — No Hard-Sell) */}
-        <section className="mt-20">
-          <div className="mb-8 max-w-2xl">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-blue-600">
-              All-in-One Student Ecosystem
-            </span>
-            <h2 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
-              Beyond Tutorials — Everything You Need to Ace Exams &amp; Grow
+        {/* BodhSetu Companion Resources */}
+        <section className="mt-16 border-t border-slate-200/80 pt-12">
+          <div className="mb-7 max-w-2xl">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              More on BodhSetu
+            </p>
+            <h2 className="mt-1.5 text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">
+              Pair these guides with notes, PYQs, and reference books
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Pair these step-by-step guides with neat handwritten revision
-              notes, past exam papers, and our growing library of free books.
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm">
+              Download branch-wise handwritten PDFs, check previous semester
+              question papers, or read free books from the main library.
             </p>
           </div>
 
-          <div className="grid gap-6 md:grid-cols-3">
+          <div className="grid gap-5 md:grid-cols-3">
             {/* Card 1: Handwritten Notes */}
             <a
-              href="https://bodhsetu.in"
-              className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-all hover:-translate-y-1 hover:border-blue-400 hover:shadow-md"
+              href="https://bodhsetu.in/notes"
+              className="group flex flex-col justify-between rounded-2xl border border-slate-200/85 bg-white p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md"
             >
               <div>
-                <div className="flex items-center justify-between">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                    <FileCheck2 className="h-6 w-6" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600">
+                    <FileText className="h-5 w-5" />
                   </div>
-                  <span className="rounded-full bg-blue-50 px-3 py-1 text-[11px] font-bold text-blue-700">
-                    Exam Revision
+                  <span className="rounded-md border border-blue-100 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                    Free &amp; HD
                   </span>
                 </div>
-                <h3 className="mt-5 text-lg font-extrabold text-slate-900">
-                  Premium Handwritten Notes
+                <h3 className="mt-4 text-base font-bold text-slate-950">
+                  Handwritten Notes
                 </h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                  Neat, colorful handwritten notes with clean diagrams, solved
-                  examples, and last-night revision sheets built for quick
-                  recall.
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm">
+                  Clean, diagram-rich handwritten PDFs organized by course and
+                  branch for fast semester exam revision.
                 </p>
               </div>
-              <div className="mt-6 inline-flex items-center gap-1.5 text-sm font-bold text-blue-600 group-hover:text-blue-700">
-                Explore Handwritten Notes
+              <div className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 group-hover:text-blue-700 sm:text-sm">
+                Browse Branch Notes
                 <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </div>
             </a>
 
-            {/* Card 2: PYQ Vault */}
+            {/* Card 2: PYQ Papers */}
             <a
               href="https://bodhsetu.in/pyq"
-              className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-all hover:-translate-y-1 hover:border-emerald-400 hover:shadow-md"
+              className="group flex flex-col justify-between rounded-2xl border border-slate-200/85 bg-white p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md"
             >
               <div>
-                <div className="flex items-center justify-between">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                    <ScrollText className="h-6 w-6" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-100 bg-emerald-50 text-emerald-600">
+                    <ScrollText className="h-5 w-5" />
                   </div>
-                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
-                    Smart Practice
+                  <span className="rounded-md border border-emerald-200/70 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                    Always Free
                   </span>
                 </div>
-                <h3 className="mt-5 text-lg font-extrabold text-slate-900">
-                  Previous Year Question Papers
+                <h3 className="mt-4 text-base font-bold text-slate-950">
+                  PYQ Papers
                 </h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                  Analyze real university exam patterns, spot high-weightage
-                  repeated questions, and test your preparation before finals.
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm">
+                  Previous year university question papers sorted by branch,
+                  semester, and exam year so you can spot repeated topics.
                 </p>
               </div>
-              <div className="mt-6 inline-flex items-center gap-1.5 text-sm font-bold text-emerald-600 group-hover:text-emerald-700">
-                Browse PYQ Archive
+              <div className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 group-hover:text-emerald-800 sm:text-sm">
+                Open PYQ Papers
                 <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </div>
             </a>
 
-            {/* Card 3: Free Books & Novels Library */}
+            {/* Card 3: Free Books Library */}
             <a
-              href="https://bodhsetu.in"
-              className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-all hover:-translate-y-1 hover:border-purple-400 hover:shadow-md"
+              href="https://bodhsetu.in/books"
+              className="group flex flex-col justify-between rounded-2xl border border-slate-200/85 bg-white p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-md"
             >
               <div>
-                <div className="flex items-center justify-between">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
-                    <Library className="h-6 w-6" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-600">
+                    <Library className="h-5 w-5" />
                   </div>
-                  <span className="rounded-full bg-purple-50 px-3 py-1 text-[11px] font-bold text-purple-700">
+                  <span className="rounded-md border border-amber-200/70 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
                     Free Reading
                   </span>
                 </div>
-                <h3 className="mt-5 text-lg font-extrabold text-slate-900">
-                  Curated Books &amp; Novels Library
+                <h3 className="mt-4 text-base font-bold text-slate-950">
+                  Free Books Library
                 </h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                  Read classic Hindi &amp; English novels, psychology,
-                  self-growth, spirituality, and reference books anytime in one
-                  place.
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm">
+                  Reference e-books, classic Hindi &amp; English novels, and
+                  self-growth titles available to read online or download.
                 </p>
               </div>
-              <div className="mt-6 inline-flex items-center gap-1.5 text-sm font-bold text-purple-600 group-hover:text-purple-700">
-                Open Free Books Library
+              <div className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 group-hover:text-amber-800 sm:text-sm">
+                Open Books Library
                 <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </div>
             </a>
@@ -280,17 +359,45 @@ export default async function TopicsExplorePage() {
       </main>
 
       {/* Clean Footer */}
-      <footer className="mt-16 border-t border-slate-200 bg-white py-8 text-center text-sm text-slate-500">
-        <p>
-          © {new Date().getFullYear()}{" "}
-          <a
-            href="https://bodhsetu.in"
-            className="font-bold text-slate-800 hover:text-blue-600"
-          >
-            BodhSetu
-          </a>{" "}
-          — Free Tutorials, Handwritten Notes, PYQs &amp; Books Library.
-        </p>
+      <footer className="mt-12 border-t border-slate-200/80 bg-white py-7">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 text-xs text-slate-500 sm:flex-row sm:px-6 lg:px-8">
+          <p className="font-medium">
+            © {new Date().getFullYear()}{" "}
+            <a
+              href="https://bodhsetu.in"
+              className="font-bold text-slate-900 hover:text-blue-600 transition-colors"
+            >
+              BodhSetu
+            </a>{" "}
+            · Study Guides, Notes, PYQs &amp; Books
+          </p>
+          <div className="flex flex-wrap items-center gap-4 font-semibold text-slate-600">
+            <a
+              href="https://bodhsetu.in/notes"
+              className="hover:text-blue-600 transition-colors"
+            >
+              Notes
+            </a>
+            <a
+              href="https://bodhsetu.in/pyq"
+              className="hover:text-blue-600 transition-colors"
+            >
+              PYQ Papers
+            </a>
+            <a
+              href="https://bodhsetu.in/books"
+              className="hover:text-blue-600 transition-colors"
+            >
+              Free Books
+            </a>
+            <a
+              href="https://bodhsetu.in"
+              className="hover:text-blue-600 transition-colors"
+            >
+              Main Site
+            </a>
+          </div>
+        </div>
       </footer>
     </div>
   );
