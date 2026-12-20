@@ -88,12 +88,22 @@ export default function Navbar() {
     MAIN_SITE_ORIGIN
   )}`;
 
-  // Subtle scroll elevation (Linear / Substack pattern)
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 8);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Two-way logout sync with Creator Studio
+  useEffect(() => {
+    const onLogout = () => {
+      setAuth(INITIAL_AUTH);
+      setAccountOpenPath(null);
+      setOpenMenuPath(null);
+    };
+    window.addEventListener("bodhsetu-auth-logout", onLogout);
+    return () => window.removeEventListener("bodhsetu-auth-logout", onLogout);
   }, []);
 
   // Lightweight session check (only calls API if a token is stored)
@@ -135,7 +145,6 @@ export default function Navbar() {
     };
   }, [pathname]);
 
-  // Close menus on Escape key or outside click
   useEffect(() => {
     if (!mobileMenuOpen && !accountMenuOpen) return;
 
@@ -190,9 +199,7 @@ export default function Navbar() {
     setAuth(INITIAL_AUTH);
     setAccountOpenPath(null);
     setOpenMenuPath(null);
-    if (isCreatorStudio) {
-      router.refresh();
-    }
+    window.dispatchEvent(new Event("bodhsetu-auth-logout"));
   };
 
   const userInitial = (auth.creator_handle || auth.email || "U")
@@ -303,7 +310,7 @@ export default function Navbar() {
               <ArrowUpRight className="h-3.5 w-3.5 text-[#6B6B66]" />
             </a>
 
-            {/* Desktop Account Menu (YouTube / Substack Style) */}
+            {/* Desktop Account Menu */}
             <div ref={accountMenuRef} className="relative hidden md:block">
               <button
                 type="button"
@@ -326,7 +333,9 @@ export default function Navbar() {
                       {userInitial}
                     </span>
                     <span className="max-w-[110px] truncate">
-                      {auth.creator_handle ? `@${auth.creator_handle}` : "Account"}
+                      {auth.creator_handle
+                        ? `@${auth.creator_handle}`
+                        : "Account"}
                     </span>
                   </>
                 ) : (
@@ -339,7 +348,6 @@ export default function Navbar() {
 
               {accountMenuOpen && (
                 <div className="absolute right-0 mt-2 w-72 overflow-hidden rounded-2xl border border-[#E4E4E0] bg-white shadow-[0_12px_32px_rgba(20,20,19,0.12)]">
-                  {/* Account Header */}
                   <div className="border-b border-[#EFEFEC] bg-[#FAFAF8] px-4 py-3.5">
                     {auth.authenticated ? (
                       <div className="flex items-center gap-2.5">
@@ -374,7 +382,6 @@ export default function Navbar() {
                     )}
                   </div>
 
-                  {/* Account Actions */}
                   <div className="p-2 space-y-1">
                     <Link
                       href="/creator-studio"
@@ -464,7 +471,7 @@ export default function Navbar() {
               )}
             </div>
 
-            {/* Mobile Account/Menu Trigger (Clean, Uncrowded 360px Fit) */}
+            {/* Mobile Account/Menu Trigger */}
             <button
               type="button"
               aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
@@ -504,12 +511,16 @@ export default function Navbar() {
             aria-label="Mobile navigation menu"
             className="relative max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-b border-[#E4E4E0] bg-white px-3.5 pb-5 pt-3.5 shadow-xl"
           >
-            {/* Account & Creator Studio Section (YouTube Account Drawer Pattern) */}
+            {/* Account & Creator Studio Section */}
             <div className="mb-3 rounded-2xl border border-[#E4E4E0] bg-[#FAFAF8] p-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#141413] text-xs font-bold text-white">
-                    {auth.authenticated ? userInitial : <User className="h-4 w-4" />}
+                    {auth.authenticated ? (
+                      userInitial
+                    ) : (
+                      <User className="h-4 w-4" />
+                    )}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">

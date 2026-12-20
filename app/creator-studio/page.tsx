@@ -220,7 +220,6 @@ export default function CreatorStudioPage() {
     useState<TiptapNode>(EMPTY_TIPTAP_DOC);
   const [savingArticle, setSavingArticle] = useState(false);
 
-
   // 1-Click Self-Onboarding State
   const [onboardName, setOnboardName] = useState("");
   const [onboardHandle, setOnboardHandle] = useState("");
@@ -461,7 +460,26 @@ export default function CreatorStudioPage() {
       is_creator: false,
       creator_handle: null,
     });
+    window.dispatchEvent(new Event("bodhsetu-auth-logout"));
   };
+
+  // Sync instant logout when triggered from Navbar dropdown or mobile drawer
+  useEffect(() => {
+    const onLogout = () => {
+      setToken(null);
+      setOverview(null);
+      setAuth({
+        checked: true,
+        authenticated: false,
+        email: null,
+        is_admin: false,
+        is_creator: false,
+        creator_handle: null,
+      });
+    };
+    window.addEventListener("bodhsetu-auth-logout", onLogout);
+    return () => window.removeEventListener("bodhsetu-auth-logout", onLogout);
+  }, []);
 
   const handleSelfOnboard = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -891,8 +909,8 @@ export default function CreatorStudioPage() {
               BodhSetu Creator Studio
             </h1>
             <p className="mt-2 text-xs leading-relaxed text-[#52524E] sm:text-sm">
-              Sign in with your invited BodhSetu Google account to write guides,
-              track verified reads, and manage 70% AdSense UPI payouts.
+              Sign in with your BodhSetu Google account to write educational
+              guides, track verified reads, and earn 70% AdSense UPI payouts.
             </p>
             <a
               href={googleLoginHref}
