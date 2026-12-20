@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -15,7 +15,9 @@ import {
   FileEdit,
   IndianRupee,
   Lock,
+  LogOut,
   Plus,
+  RefreshCw,
   Send,
   ShieldCheck,
   User,
@@ -27,6 +29,7 @@ import TiptapEditor, { EMPTY_TIPTAP_DOC } from "../components/TiptapEditor";
 import TiptapRenderer, { type TiptapNode } from "../components/TiptapRenderer";
 
 const API_BASE = "https://api.bodhsetu.in";
+const DEFAULT_SITE_ORIGIN = "https://bodhsetu.in";
 
 const DEPARTMENTS = [
   { slug: "core-cs", label: "Core CS Subjects" },
@@ -182,6 +185,7 @@ function formatStatusLabel(status: string) {
 }
 
 export default function CreatorStudioPage() {
+  const [siteOrigin, setSiteOrigin] = useState(DEFAULT_SITE_ORIGIN);
   const [token, setToken] = useState<string | null>(null);
   const [auth, setAuth] = useState<AuthState>({
     checked: false,
@@ -194,10 +198,12 @@ export default function CreatorStudioPage() {
 
   const [activeTab, setActiveTab] = useState<StudioTab>("overview");
   const [overview, setOverview] = useState<StudioOverview | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
   const [notice, setNotice] = useState<{
     kind: "ok" | "error";
     text: string;
   } | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Writer State
   const [editingArticleId, setEditingArticleId] = useState<number | null>(null);
@@ -250,10 +256,7 @@ export default function CreatorStudioPage() {
   const [reviewNote, setReviewNote] = useState("");
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
 
-  const [poolMonth, setPoolMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  });
+  const [poolMonth, setPoolMonth] = useState("");
   const [poolRevenue, setPoolRevenue] = useState("");
   const [calculatingPool, setCalculatingPool] = useState(false);
 
@@ -262,60 +265,98 @@ export default function CreatorStudioPage() {
 
   const flash = useCallback((kind: "ok" | "error", text: string) => {
     setNotice({ kind, text });
-    setTimeout(() => {
-      setNotice((curr) => (curr?.text === text ? null : curr));
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => {
+      setNotice(null);
     }, 5500);
   }, []);
 
-  const loadCreatorOverview = useCallback(async (authToken: string) => {
-    const res = await fetch(`${API_BASE}/api/creator/studio/overview`, {
-      headers: { Authorization: `Bearer ${authToken}` },
-      cache: "no-store",
-    });
-    if (!res.ok) return;
-    const data = (await res.json()) as StudioOverview;
-    setOverview(data);
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
 
-    setProfName(data.creator.display_name || "");
-    setProfHandle(data.creator.handle || "");
-    setProfBio(data.creator.bio || "");
-    setProfCollege(data.creator.college || "");
-    setProfExpertise(data.creator.expertise || "");
-    setProfAvatar(data.creator.avatar_url || "");
-    setProfBanner(data.creator.banner_color || "slate");
-    setProfGithub(data.creator.social_links?.github || "");
-    setProfLinkedin(data.creator.social_links?.linkedin || "");
-    setProfYoutube(data.creator.social_links?.youtube || "");
-    setUpiHolder(data.monetization.payout_profile.account_holder_name || "");
+  const loadCreatorOverview = useCallback(async (authToken: string) => {
+    setOverviewLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/creator/studio/overview`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as StudioOverview | null;
+      if (!data) return;
+
+      setOverview(data);
+      setProfName(data.creator.display_name || "");
+      setProfHandle(data.creator.handle || "");
+      setProfBio(data.creator.bio || "");
+      setProfCollege(data.creator.college || "");
+      setProfExpertise(data.creator.expertise || "");
+      setProfAvatar(data.creator.avatar_url || "");
+      setProfBanner(data.creator.banner_color || "slate");
+      setProfGithub(data.creator.social_links?.github || "");
+      setProfLinkedin(data.creator.social_links?.linkedin || "");
+      setProfYoutube(data.creator.social_links?.youtube || "");
+      setUpiHolder(data.monetization.payout_profile.account_holder_name || "");
+    } finally {
+      setOverviewLoading(false);
+    }
   }, []);
 
   const loadAdminDesk = useCallback(async (authToken: string) => {
     const headers = { Authorization: `Bearer ${authToken}` };
-    const [creatorsRes, queueRes, payoutsRes] = await Promise.all([
-      fetch(`${API_BASE}/api/admin/creators/list`, { headers, cache: "no-store" }),
-      fetch(`${API_BASE}/api/admin/articles/review-queue`, { headers, cache: "no-store" }),
-      fetch(`${API_BASE}/api/admin/payouts/pending`, { headers, cache: "no-store" }),
-    ]);
+    try {
+      const [creatorsRes, queueRes, payoutsRes] = await Promise.all([
+        fetch(`${API_BASE}/api/admin/creators/list`, {
+          headers,
+          cache: "no-store",
+        }),
+        fetch(`${API_BASE}/api/admin/articles/review-queue`, {
+          headers,
+          cache: "no-store",
+        }),
+        fetch(`${API_BASE}/api/admin/payouts/pending`, {
+          headers,
+          cache: "no-store",
+        }),
+      ]);
 
-    if (creatorsRes.ok) {
-      const d = await creatorsRes.json();
-      setAdminCreators(d.creators || []);
-    }
-    if (queueRes.ok) {
-      const d = await queueRes.json();
-      setReviewQueue(d.queue || []);
-    }
-    if (payoutsRes.ok) {
-      const d = await payoutsRes.json();
-      setPendingPayouts(d.pending_payouts || []);
+      if (creatorsRes.ok) {
+        const d = await creatorsRes.json().catch(() => null);
+        setAdminCreators(d?.creators || []);
+      }
+      if (queueRes.ok) {
+        const d = await queueRes.json().catch(() => null);
+        setReviewQueue(d?.queue || []);
+      }
+      if (payoutsRes.ok) {
+        const d = await payoutsRes.json().catch(() => null);
+        setPendingPayouts(d?.pending_payouts || []);
+      }
+    } catch {
+      // Ignore transient admin fetch failure
     }
   }, []);
 
-  // Bootstrap auth session + optional OAuth redirect token
+  // Bootstrap auth session, origin, current month & optional OAuth redirect token
   useEffect(() => {
     let cancelled = false;
 
     async function bootstrap() {
+      const now = new Date();
+      const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+        2,
+        "0"
+      )}`;
+      if (!cancelled) {
+        setPoolMonth(ym);
+        if (typeof window !== "undefined" && window.location.origin) {
+          setSiteOrigin(window.location.origin);
+        }
+      }
+
       let activeToken: string | null = null;
       try {
         const params = new URLSearchParams(window.location.search);
@@ -323,7 +364,9 @@ export default function CreatorStudioPage() {
         const emailParam = params.get("email");
         if (tokenParam) {
           localStorage.setItem("bodhsetu_auth_token", tokenParam);
-          if (emailParam) localStorage.setItem("bodhsetu_user_email", emailParam);
+          if (emailParam) {
+            localStorage.setItem("bodhsetu_user_email", emailParam);
+          }
           window.history.replaceState({}, "", window.location.pathname);
         }
         activeToken = localStorage.getItem("bodhsetu_auth_token");
@@ -352,7 +395,7 @@ export default function CreatorStudioPage() {
           headers: { Authorization: `Bearer ${activeToken}` },
           cache: "no-store",
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
         if (cancelled) return;
 
         const nextAuth: AuthState = {
@@ -393,6 +436,25 @@ export default function CreatorStudioPage() {
     };
   }, [loadCreatorOverview, loadAdminDesk]);
 
+  const handleSignOut = () => {
+    try {
+      localStorage.removeItem("bodhsetu_auth_token");
+      localStorage.removeItem("bodhsetu_user_email");
+    } catch {
+      // Ignore storage errors
+    }
+    setToken(null);
+    setOverview(null);
+    setAuth({
+      checked: true,
+      authenticated: false,
+      email: null,
+      is_admin: false,
+      is_creator: false,
+      creator_handle: null,
+    });
+  };
+
   const startNewArticle = () => {
     setEditingArticleId(null);
     setArticleTitle("");
@@ -415,8 +477,8 @@ export default function CreatorStudioPage() {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
         flash("error", data?.detail || "Could not load draft.");
         return;
       }
@@ -430,7 +492,7 @@ export default function CreatorStudioPage() {
       setArticleReadMins(data.reading_time_mins || 5);
       setArticleSummary(data.summary || "");
       setArticleContent(data.content_json || EMPTY_TIPTAP_DOC);
-    setEditorVersion((v) => v + 1);
+      setEditorVersion((v) => v + 1);
       setActiveTab("write");
     } catch {
       flash("error", "Network error while loading draft.");
@@ -439,7 +501,10 @@ export default function CreatorStudioPage() {
 
   const handleSaveArticle = async (submitForReview: boolean) => {
     if (!token) return;
-    if (articleTitle.trim().length < 5 || articleSubjectTitle.trim().length < 2) {
+    if (
+      articleTitle.trim().length < 5 ||
+      articleSubjectTitle.trim().length < 2
+    ) {
       flash("error", "Please enter a clear Guide Title and Subject Name.");
       return;
     }
@@ -580,6 +645,7 @@ export default function CreatorStudioPage() {
   const handleInviteCreator = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
+    const targetEmail = inviteEmail.trim().toLowerCase();
     setInviting(true);
     try {
       const res = await fetch(`${API_BASE}/api/admin/creators/invite`, {
@@ -589,7 +655,7 @@ export default function CreatorStudioPage() {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          email: inviteEmail.trim(),
+          email: targetEmail,
           display_name: inviteName.trim(),
           handle: inviteHandle.trim() || null,
           is_verified: true,
@@ -605,8 +671,13 @@ export default function CreatorStudioPage() {
       setInviteHandle("");
       flash("ok", data?.message || "Creator invited.");
       await loadAdminDesk(token);
-      if (auth.email && inviteEmail.trim().toLowerCase() === auth.email.toLowerCase()) {
-        setAuth((prev) => ({ ...prev, is_creator: true }));
+
+      if (auth.email && targetEmail === auth.email.toLowerCase()) {
+        setAuth((prev) => ({
+          ...prev,
+          is_creator: true,
+          creator_handle: data?.creator?.handle || prev.creator_handle,
+        }));
         await loadCreatorOverview(token);
       }
     } catch {
@@ -686,6 +757,7 @@ export default function CreatorStudioPage() {
         `Calculated ${data.month_key}: Effective RPM ₹${data.effective_rpm} across ${data.total_verified_views} verified reads.`
       );
       await loadAdminDesk(token);
+      if (auth.is_creator) await loadCreatorOverview(token);
     } catch {
       flash("error", "Network error during pool calculation.");
     } finally {
@@ -725,6 +797,20 @@ export default function CreatorStudioPage() {
     }
   };
 
+  const handleCopyUpi = async (ledgerId: number, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedUpiId(ledgerId);
+      setTimeout(() => setCopiedUpiId(null), 1500);
+    } catch {
+      flash("error", "Could not copy UPI ID automatically.");
+    }
+  };
+
+  const googleLoginHref = `${API_BASE}/api/auth/google/login?origin=${encodeURIComponent(
+    siteOrigin
+  )}`;
+
   // Loading Skeleton
   if (!auth.checked) {
     return (
@@ -762,19 +848,12 @@ export default function CreatorStudioPage() {
               Sign in with your invited BodhSetu Google account to write guides,
               track verified reads, and manage 70% AdSense UPI payouts.
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                  window.location.assign(
-                    `${API_BASE}/api/auth/google/login?origin=${encodeURIComponent(
-                      window.location.origin
-                    )}`
-                  );
-                }}
-              className="mt-6 inline-flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#141413] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#2A2A27] cursor-pointer"
+            <a
+              href={googleLoginHref}
+              className="mt-6 inline-flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#141413] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#2A2A27]"
             >
               Continue with Google
-            </button>
+            </a>
           </div>
         </main>
       </div>
@@ -796,17 +875,28 @@ export default function CreatorStudioPage() {
               Creator access not enabled yet
             </h1>
             <p className="mt-2 text-xs leading-relaxed text-[#52524E] sm:text-sm">
-              Signed in as <strong className="text-[#141413]">{auth.email}</strong>.
+              Signed in as{" "}
+              <strong className="text-[#141413]">{auth.email}</strong>.
               BodhSetu Creator Studio is strictly invite-only to maintain exam
               quality and AdSense compliance. Ask the BodhSetu admin team to
               whitelist your email.
             </p>
-            <Link
-              href="/"
-              className="mt-6 inline-flex items-center gap-1.5 rounded-xl bg-[#141413] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2A2A27] transition"
-            >
-              Back to Study Guides
-            </Link>
+            <div className="mt-6 flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#141413] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2A2A27] transition"
+              >
+                Back to Study Guides
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E4E4E0] bg-white px-4 py-2.5 text-xs font-semibold text-[#141413] hover:bg-[#F7F7F5] transition cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Switch Google Account
+              </button>
+            </div>
           </div>
         </main>
       </div>
@@ -819,9 +909,19 @@ export default function CreatorStudioPage() {
     Icon: React.ComponentType<{ className?: string }>;
     visible: boolean;
   }[] = [
-    { id: "overview", label: "Overview", Icon: BarChart3, visible: auth.is_creator },
+    {
+      id: "overview",
+      label: "Overview",
+      Icon: BarChart3,
+      visible: auth.is_creator,
+    },
     { id: "write", label: "Write", Icon: FileEdit, visible: auth.is_creator },
-    { id: "earnings", label: "Earnings", Icon: Wallet, visible: auth.is_creator },
+    {
+      id: "earnings",
+      label: "Earnings",
+      Icon: Wallet,
+      visible: auth.is_creator,
+    },
     { id: "profile", label: "Profile", Icon: User, visible: auth.is_creator },
     { id: "admin", label: "Admin", Icon: ShieldCheck, visible: auth.is_admin },
   ];
@@ -853,7 +953,7 @@ export default function CreatorStudioPage() {
       )}
 
       <div className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 lg:grid lg:grid-cols-12 lg:gap-7 lg:px-8 lg:py-8">
-        {/* Desktop Left Navigation Rail (Linear / YouTube Studio Style) */}
+        {/* Desktop Left Navigation Rail */}
         <aside className="hidden lg:col-span-3 lg:block">
           <div className="sticky top-20 space-y-4">
             <div className="rounded-xl border border-[#E4E4E0] bg-white p-4">
@@ -910,12 +1010,47 @@ export default function CreatorStudioPage() {
                   </button>
                 );
               })}
+
+              <div className="my-1 border-t border-[#EFEFEC]" />
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-[#6B6B66] transition hover:bg-[#F7F7F5] hover:text-red-700 cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>Sign Out</span>
+              </button>
             </nav>
           </div>
         </aside>
 
         {/* Main Workspace Panel */}
         <main className="min-w-0 lg:col-span-9">
+          {/* Fallback if Creator Overview is loading or failed */}
+          {(activeTab === "overview" ||
+            activeTab === "earnings" ||
+            activeTab === "profile") &&
+            auth.is_creator &&
+            !overview && (
+              <div className="rounded-xl border border-[#E4E4E0] bg-white p-8 text-center">
+                <p className="text-sm font-semibold text-[#141413]">
+                  {overviewLoading
+                    ? "Loading your Creator Studio..."
+                    : "Could not load Creator Studio data."}
+                </p>
+                {!overviewLoading && token && (
+                  <button
+                    type="button"
+                    onClick={() => loadCreatorOverview(token)}
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#141413] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
+
           {/* ===================== TAB 1: OVERVIEW ===================== */}
           {activeTab === "overview" && overview && (
             <div className="space-y-5">
@@ -945,7 +1080,9 @@ export default function CreatorStudioPage() {
                     Last 28 Days
                   </div>
                   <div className="mt-1.5 text-xl font-bold tabular-nums sm:text-2xl">
-                    {overview.analytics.views_last_28_days.toLocaleString("en-IN")}
+                    {overview.analytics.views_last_28_days.toLocaleString(
+                      "en-IN"
+                    )}
                   </div>
                   <div className="mt-0.5 text-[11px] text-[#7A7A74]">
                     Verified reads
@@ -957,7 +1094,9 @@ export default function CreatorStudioPage() {
                     This Month
                   </div>
                   <div className="mt-1.5 text-xl font-bold tabular-nums sm:text-2xl">
-                    {overview.analytics.views_current_month.toLocaleString("en-IN")}
+                    {overview.analytics.views_current_month.toLocaleString(
+                      "en-IN"
+                    )}
                   </div>
                   <div className="mt-0.5 text-[11px] text-[#7A7A74]">
                     Monetizable reads
@@ -1479,7 +1618,9 @@ export default function CreatorStudioPage() {
                     type="text"
                     value={profHandle}
                     onChange={(e) =>
-                      setProfHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))
+                      setProfHandle(
+                        e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "")
+                      )
                     }
                     className="w-full rounded-lg border border-[#E4E4E0] bg-[#FAFAF8] px-3 py-2 text-xs font-mono font-semibold outline-none focus:border-[#141413] focus:bg-white"
                   />
@@ -1798,11 +1939,7 @@ export default function CreatorStudioPage() {
                           {p.upi_id ? (
                             <button
                               type="button"
-                              onClick={async () => {
-                                await navigator.clipboard.writeText(p.upi_id!);
-                                setCopiedUpiId(p.ledger_id);
-                                setTimeout(() => setCopiedUpiId(null), 1500);
-                              }}
+                              onClick={() => handleCopyUpi(p.ledger_id, p.upi_id!)}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E4E0] bg-[#FAFAF8] px-2.5 py-1.5 font-mono text-xs font-semibold cursor-pointer"
                             >
                               <span>{p.upi_id}</span>
