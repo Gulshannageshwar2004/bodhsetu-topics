@@ -1,21 +1,28 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowUpRight,
+  BadgeCheck,
   Compass,
+  FileEdit,
   FileText,
   Home,
   Library,
+  LogIn,
+  LogOut,
   Menu,
   ScrollText,
   Search,
+  ShieldCheck,
+  User,
   X,
 } from "lucide-react";
 
 const MAIN_SITE_ORIGIN = "https://bodhsetu.in";
+const API_BASE = "https://api.bodhsetu.in";
 const LOGO_URL = `${MAIN_SITE_ORIGIN}/icon.png`;
 
 const EXTERNAL_NAV_ITEMS = [
@@ -24,59 +31,142 @@ const EXTERNAL_NAV_ITEMS = [
     description: "Branch-wise handwritten PDFs",
     href: `${MAIN_SITE_ORIGIN}/notes`,
     Icon: FileText,
-    iconColor: "text-blue-600",
-    iconBg: "bg-blue-50 border-blue-100",
+    iconColor: "text-slate-700",
+    iconBg: "bg-[#F7F7F5] border-[#E4E4E0]",
   },
   {
     label: "PYQ Papers",
     description: "Previous year university papers",
     href: `${MAIN_SITE_ORIGIN}/pyq`,
     Icon: ScrollText,
-    iconColor: "text-emerald-600",
-    iconBg: "bg-emerald-50 border-emerald-100",
+    iconColor: "text-emerald-800",
+    iconBg: "bg-emerald-50/70 border-emerald-200/70",
   },
   {
     label: "Free Books",
     description: "Reference e-books & novels",
     href: `${MAIN_SITE_ORIGIN}/books`,
     Icon: Library,
-    iconColor: "text-amber-600",
-    iconBg: "bg-amber-50 border-amber-100",
+    iconColor: "text-amber-800",
+    iconBg: "bg-amber-50/70 border-amber-200/70",
   },
 ] as const;
+
+interface NavAuth {
+  authenticated: boolean;
+  email: string | null;
+  is_admin: boolean;
+  is_creator: boolean;
+  creator_handle: string | null;
+}
+
+const INITIAL_AUTH: NavAuth = {
+  authenticated: false,
+  email: null,
+  is_admin: false,
+  is_creator: false,
+  creator_handle: null,
+};
 
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
   const [logoFailed, setLogoFailed] = useState(false);
   const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
+  const [accountOpenPath, setAccountOpenPath] = useState<string | null>(null);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [auth, setAuth] = useState<NavAuth>(INITIAL_AUTH);
 
   const isTopicsHome = pathname === "/" || pathname === "/topics";
+  const isCreatorStudio = pathname?.startsWith("/creator-studio") ?? false;
   const mobileMenuOpen = openMenuPath === pathname;
+  const accountMenuOpen = accountOpenPath === pathname;
 
-  // Subtle scroll elevation (Linear / Vercel Docs pattern)
+  const googleLoginHref = `${API_BASE}/api/auth/google/login?origin=${encodeURIComponent(
+    MAIN_SITE_ORIGIN
+  )}`;
+
+  // Subtle scroll elevation (Linear / Substack pattern)
   useEffect(() => {
-    const onScroll = () => {
-      setIsScrolled(window.scrollY > 8);
-    };
+    const onScroll = () => setIsScrolled(window.scrollY > 8);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Escape key closes mobile drawer cleanly
+  // Lightweight session check (only calls API if a token is stored)
   useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenMenuPath(null);
+    let cancelled = false;
+
+    async function loadSession() {
+      let token: string | null = null;
+      try {
+        token = localStorage.getItem("bodhsetu_auth_token");
+      } catch {
+        token = null;
+      }
+      if (!token) return;
+
+      try {
+        const res = await fetch(`${API_BASE}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        const data = await res.json().catch(() => null);
+        if (cancelled || !data?.authenticated) return;
+
+        setAuth({
+          authenticated: true,
+          email: data.email || null,
+          is_admin: Boolean(data.is_admin),
+          is_creator: Boolean(data.is_creator),
+          creator_handle: data.creator_handle || null,
+        });
+      } catch {
+        // Silent fail — navbar never blocks reading
+      }
+    }
+
+    loadSession();
+    return () => {
+      cancelled = true;
     };
+  }, [pathname]);
+
+  // Close menus on Escape key or outside click
+  useEffect(() => {
+    if (!mobileMenuOpen && !accountMenuOpen) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpenMenuPath(null);
+        setAccountOpenPath(null);
+      }
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        accountMenuOpen &&
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(e.target as Node)
+      ) {
+        setAccountOpenPath(null);
+      }
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileMenuOpen]);
+    document.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [mobileMenuOpen, accountMenuOpen]);
 
   const handleQuickSearch = () => {
     setOpenMenuPath(null);
+    setAccountOpenPath(null);
     if (isTopicsHome) {
       const searchEl = document.getElementById(
         "topics-search"
@@ -90,25 +180,45 @@ export default function Navbar() {
     router.push("/#topics-search");
   };
 
+  const handleSignOut = () => {
+    try {
+      localStorage.removeItem("bodhsetu_auth_token");
+      localStorage.removeItem("bodhsetu_user_email");
+    } catch {
+      // Ignore storage errors
+    }
+    setAuth(INITIAL_AUTH);
+    setAccountOpenPath(null);
+    setOpenMenuPath(null);
+    if (isCreatorStudio) {
+      router.refresh();
+    }
+  };
+
+  const userInitial = (auth.creator_handle || auth.email || "U")
+    .trim()
+    .charAt(0)
+    .toUpperCase();
+
   return (
     <>
       <header
         className={`sticky top-0 z-40 border-b bg-white/95 backdrop-blur-md transition-shadow duration-200 ${
           isScrolled
-            ? "border-slate-200/90 shadow-[0_2px_10px_rgba(15,23,42,0.05)]"
-            : "border-slate-200/75 shadow-none"
+            ? "border-[#E4E4E0] shadow-[0_2px_10px_rgba(20,20,19,0.05)]"
+            : "border-[#E4E4E0]/85 shadow-none"
         }`}
       >
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-3.5 sm:h-16 sm:px-6 lg:px-8">
-          {/* Left: Brand Lockup + Desktop Nav */}
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2.5 px-3.5 sm:h-16 sm:px-6 lg:px-8">
+          {/* Left: Brand Lockup + Desktop Primary Nav */}
           <div className="flex min-w-0 items-center gap-6">
             <Link
               href="/"
               aria-label="BodhSetu Topics Home"
-              className="flex shrink-0 items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              className="flex shrink-0 items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#141413]"
             >
               {logoFailed ? (
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-sm font-extrabold text-white sm:h-9 sm:w-9">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#141413] text-sm font-extrabold text-white sm:h-9 sm:w-9">
                   B
                 </div>
               ) : (
@@ -124,16 +234,16 @@ export default function Navbar() {
               )}
 
               <div className="flex items-center gap-1.5 sm:gap-2">
-                <span className="text-[15px] font-extrabold tracking-tight text-slate-950 sm:text-base">
+                <span className="text-[15px] font-extrabold tracking-tight text-[#141413] sm:text-base">
                   BodhSetu
                 </span>
                 <span
                   aria-hidden="true"
-                  className="select-none font-light text-slate-300"
+                  className="select-none font-light text-[#D4D4CE]"
                 >
                   /
                 </span>
-                <span className="rounded-md border border-blue-100 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 sm:px-2 sm:text-[11px]">
+                <span className="rounded-md border border-[#E4E4E0] bg-[#F7F7F5] px-1.5 py-0.5 text-[10px] font-bold text-[#141413] sm:px-2 sm:text-[11px]">
                   Topics
                 </span>
               </div>
@@ -147,17 +257,13 @@ export default function Navbar() {
               <Link
                 href="/"
                 aria-current={isTopicsHome ? "page" : undefined}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition outline-none focus-visible:ring-2 focus-visible:ring-[#141413] ${
                   isTopicsHome
-                    ? "bg-slate-100 text-slate-950"
-                    : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-950"
+                    ? "bg-[#F0F0EC] text-[#141413]"
+                    : "text-[#52524E] hover:bg-[#F7F7F5] hover:text-[#141413]"
                 }`}
               >
-                <Compass
-                  className={`h-3.5 w-3.5 ${
-                    isTopicsHome ? "text-blue-600" : "text-slate-400"
-                  }`}
-                />
+                <Compass className="h-3.5 w-3.5 text-[#141413]" />
                 Subjects
               </Link>
 
@@ -166,7 +272,7 @@ export default function Navbar() {
                   key={label}
                   href={href}
                   referrerPolicy="strict-origin-when-cross-origin"
-                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-950 outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-[#52524E] transition hover:bg-[#F7F7F5] hover:text-[#141413] outline-none focus-visible:ring-2 focus-visible:ring-[#141413]"
                 >
                   <Icon className={`h-3.5 w-3.5 ${iconColor}`} />
                   {label}
@@ -175,13 +281,13 @@ export default function Navbar() {
             </nav>
           </div>
 
-          {/* Right: Quick Search + Main Site CTA + Mobile Menu Trigger */}
+          {/* Right: Quick Search + Main Site + YouTube-Style Account Menu */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={handleQuickSearch}
               aria-label="Search topics"
-              className={`flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-slate-50 text-slate-600 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-950 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`flex h-9 w-9 items-center justify-center rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] text-[#52524E] transition hover:border-[#CFCFC8] hover:bg-[#F0F0EC] hover:text-[#141413] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#141413] ${
                 isTopicsHome ? "md:hidden" : "inline-flex"
               }`}
             >
@@ -191,21 +297,174 @@ export default function Navbar() {
             <a
               href={MAIN_SITE_ORIGIN}
               referrerPolicy="strict-origin-when-cross-origin"
-              className="hidden items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 md:inline-flex"
-            >
-              <span>BodhSetu Home</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-slate-300" />
-            </a>
-
-            <a
-              href={MAIN_SITE_ORIGIN}
-              referrerPolicy="strict-origin-when-cross-origin"
-              className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-2.5 py-2 text-[11px] font-semibold text-white transition active:scale-[0.98] md:hidden"
+              className="hidden items-center gap-1.5 rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] px-3 py-2 text-xs font-semibold text-[#141413] transition hover:bg-[#F0F0EC] outline-none focus-visible:ring-2 focus-visible:ring-[#141413] md:inline-flex"
             >
               <span>Main Site</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-slate-300" />
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#6B6B66]" />
             </a>
 
+            {/* Desktop Account Menu (YouTube / Substack Style) */}
+            <div ref={accountMenuRef} className="relative hidden md:block">
+              <button
+                type="button"
+                aria-label="Open account menu"
+                aria-expanded={accountMenuOpen}
+                onClick={() =>
+                  setAccountOpenPath((prev) =>
+                    prev === pathname ? null : pathname
+                  )
+                }
+                className={`inline-flex h-9 items-center gap-2 rounded-xl border px-2.5 text-xs font-semibold transition cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#141413] ${
+                  auth.authenticated
+                    ? "border-[#141413] bg-[#141413] text-white hover:bg-[#2A2A27]"
+                    : "border-[#E4E4E0] bg-white text-[#141413] hover:bg-[#F7F7F5]"
+                }`}
+              >
+                {auth.authenticated ? (
+                  <>
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/15 text-[11px] font-bold">
+                      {userInitial}
+                    </span>
+                    <span className="max-w-[110px] truncate">
+                      {auth.creator_handle ? `@${auth.creator_handle}` : "Account"}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <User className="h-3.5 w-3.5 text-[#52524E]" />
+                    <span>Account</span>
+                  </>
+                )}
+              </button>
+
+              {accountMenuOpen && (
+                <div className="absolute right-0 mt-2 w-72 overflow-hidden rounded-2xl border border-[#E4E4E0] bg-white shadow-[0_12px_32px_rgba(20,20,19,0.12)]">
+                  {/* Account Header */}
+                  <div className="border-b border-[#EFEFEC] bg-[#FAFAF8] px-4 py-3.5">
+                    {auth.authenticated ? (
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#141413] text-xs font-bold text-white">
+                          {userInitial}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1">
+                            <span className="truncate text-xs font-bold text-[#141413]">
+                              {auth.creator_handle
+                                ? `@${auth.creator_handle}`
+                                : "BodhSetu Member"}
+                            </span>
+                            {auth.is_creator && (
+                              <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                            )}
+                          </div>
+                          <p className="truncate text-[11px] text-[#6B6B66]">
+                            {auth.email}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        <p className="text-xs font-bold text-[#141413]">
+                          BodhSetu Account
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[#6B6B66]">
+                          Sign in to write study guides &amp; track your reads
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Account Actions */}
+                  <div className="p-2 space-y-1">
+                    <Link
+                      href="/creator-studio"
+                      onClick={() => setAccountOpenPath(null)}
+                      className={`flex items-start gap-2.5 rounded-xl px-3 py-2.5 transition ${
+                        isCreatorStudio
+                          ? "bg-[#F0F0EC] text-[#141413]"
+                          : "text-[#141413] hover:bg-[#F7F7F5]"
+                      }`}
+                    >
+                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800">
+                        <FileEdit className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold leading-tight">
+                          {auth.is_creator
+                            ? "Creator Studio"
+                            : "Create Educational Content"}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[#6B6B66]">
+                          {auth.is_creator
+                            ? "Write guides, analytics & 70% UPI"
+                            : "Write GFG-style guides & earn 70%"}
+                        </div>
+                      </div>
+                    </Link>
+
+                    {auth.is_creator && auth.creator_handle && (
+                      <Link
+                        href={`/creator/${auth.creator_handle}`}
+                        onClick={() => setAccountOpenPath(null)}
+                        className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-[#52524E] transition hover:bg-[#F7F7F5] hover:text-[#141413]"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <User className="h-3.5 w-3.5" />
+                          Public Educator Profile
+                        </span>
+                        <ArrowUpRight className="h-3.5 w-3.5 text-[#7A7A74]" />
+                      </Link>
+                    )}
+
+                    {auth.is_admin && (
+                      <Link
+                        href="/creator-studio"
+                        onClick={() => setAccountOpenPath(null)}
+                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-50"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+                        Admin Editorial &amp; Payout Desk
+                      </Link>
+                    )}
+
+                    <a
+                      href={MAIN_SITE_ORIGIN}
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-[#52524E] transition hover:bg-[#F7F7F5] hover:text-[#141413]"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Home className="h-3.5 w-3.5" />
+                        BodhSetu Dashboard
+                      </span>
+                      <ArrowUpRight className="h-3.5 w-3.5 text-[#7A7A74]" />
+                    </a>
+
+                    <div className="my-1 border-t border-[#EFEFEC]" />
+
+                    {auth.authenticated ? (
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#6B6B66] transition hover:bg-red-50 hover:text-red-800 cursor-pointer"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Sign Out
+                      </button>
+                    ) : (
+                      <a
+                        href={googleLoginHref}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#141413] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#2A2A27]"
+                      >
+                        <LogIn className="h-3.5 w-3.5" />
+                        Sign in with Google
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Mobile Account/Menu Trigger (Clean, Uncrowded 360px Fit) */}
             <button
               type="button"
               aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
@@ -214,8 +473,13 @@ export default function Navbar() {
               onClick={() =>
                 setOpenMenuPath((prev) => (prev === pathname ? null : pathname))
               }
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 cursor-pointer md:hidden"
+              className="flex h-9 items-center gap-1.5 rounded-xl border border-[#E4E4E0] bg-white px-2.5 text-[#141413] transition active:scale-[0.98] hover:bg-[#F7F7F5] cursor-pointer md:hidden"
             >
+              {auth.authenticated && !mobileMenuOpen && (
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#141413] text-[10px] font-bold text-white">
+                  {userInitial}
+                </span>
+              )}
               {mobileMenuOpen ? (
                 <X className="h-[18px] w-[18px]" />
               ) : (
@@ -232,33 +496,116 @@ export default function Navbar() {
           <div
             aria-hidden="true"
             onClick={() => setOpenMenuPath(null)}
-            className="absolute inset-0 bg-slate-950/35 backdrop-blur-[1px]"
+            className="absolute inset-0 bg-[#141413]/35 backdrop-blur-[1px]"
           />
 
           <nav
             id="mobile-topics-drawer"
             aria-label="Mobile navigation menu"
-            className="relative border-b border-slate-200 bg-white px-3.5 pb-4 pt-3 shadow-xl"
+            className="relative max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-b border-[#E4E4E0] bg-white px-3.5 pb-5 pt-3.5 shadow-xl"
           >
+            {/* Account & Creator Studio Section (YouTube Account Drawer Pattern) */}
+            <div className="mb-3 rounded-2xl border border-[#E4E4E0] bg-[#FAFAF8] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#141413] text-xs font-bold text-white">
+                    {auth.authenticated ? userInitial : <User className="h-4 w-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1">
+                      <span className="truncate text-xs font-bold text-[#141413]">
+                        {auth.authenticated
+                          ? auth.creator_handle
+                            ? `@${auth.creator_handle}`
+                            : "Your Account"
+                          : "BodhSetu Account"}
+                      </span>
+                      {auth.is_creator && (
+                        <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                      )}
+                    </div>
+                    <p className="truncate text-[11px] text-[#6B6B66]">
+                      {auth.authenticated
+                        ? auth.email
+                        : "Write guides & earn 70% AdSense share"}
+                    </p>
+                  </div>
+                </div>
+
+                {auth.authenticated ? (
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    aria-label="Sign out"
+                    className="rounded-lg border border-[#E4E4E0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#52524E] hover:text-red-700 cursor-pointer"
+                  >
+                    Sign out
+                  </button>
+                ) : (
+                  <a
+                    href={googleLoginHref}
+                    className="shrink-0 rounded-lg bg-[#141413] px-3 py-1.5 text-[11px] font-semibold text-white"
+                  >
+                    Sign in
+                  </a>
+                )}
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-2">
+                <Link
+                  href="/creator-studio"
+                  onClick={() => setOpenMenuPath(null)}
+                  className="flex items-center justify-between rounded-xl bg-[#141413] px-3.5 py-2.5 text-white transition active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <FileEdit className="h-4 w-4 text-emerald-400 shrink-0" />
+                    <div>
+                      <div className="text-xs font-bold leading-tight">
+                        {auth.is_creator
+                          ? "Open Creator Studio"
+                          : "Create Educational Content"}
+                      </div>
+                      <div className="text-[10px] text-white/70">
+                        Write a guide · Admin reviewed · 70% UPI share
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowUpRight className="h-4 w-4 text-white/70 shrink-0" />
+                </Link>
+
+                {auth.is_creator && auth.creator_handle && (
+                  <Link
+                    href={`/creator/${auth.creator_handle}`}
+                    onClick={() => setOpenMenuPath(null)}
+                    className="flex items-center justify-between rounded-xl border border-[#E4E4E0] bg-white px-3.5 py-2 text-xs font-semibold text-[#141413]"
+                  >
+                    <span>View My Educator Profile</span>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-[#6B6B66]" />
+                  </Link>
+                )}
+              </div>
+            </div>
+
+            {/* Study Navigation Links */}
             <div className="space-y-1.5">
               <Link
                 href="/"
                 onClick={() => setOpenMenuPath(null)}
                 className={`flex items-center justify-between rounded-xl border px-3 py-2.5 transition ${
                   isTopicsHome
-                    ? "border-blue-200 bg-blue-50/70 text-blue-900"
-                    : "border-slate-200/80 bg-slate-50/60 text-slate-800 hover:bg-slate-100/80"
+                    ? "border-[#141413] bg-[#F7F7F5] text-[#141413]"
+                    : "border-[#E4E4E0] bg-white text-[#141413] hover:bg-[#FAFAF8]"
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-100 bg-white text-blue-600">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E4E4E0] bg-white text-[#141413]">
                     <Compass className="h-4 w-4" />
                   </div>
                   <div>
                     <div className="text-xs font-bold leading-tight">
                       Explore Subjects &amp; Tracks
                     </div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-[11px] text-[#6B6B66]">
                       Unit-wise syllabus &amp; concept guides
                     </div>
                   </div>
@@ -271,7 +618,7 @@ export default function Navbar() {
                     key={label}
                     href={href}
                     referrerPolicy="strict-origin-when-cross-origin"
-                    className="flex items-center justify-between rounded-xl border border-slate-200/75 bg-white px-3 py-2.5 text-slate-800 transition hover:bg-slate-50"
+                    className="flex items-center justify-between rounded-xl border border-[#E4E4E0] bg-white px-3 py-2.5 text-[#141413] transition hover:bg-[#FAFAF8]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
@@ -280,29 +627,29 @@ export default function Navbar() {
                         <Icon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-bold leading-tight text-slate-900">
+                        <div className="text-xs font-bold leading-tight text-[#141413]">
                           {label}
                         </div>
-                        <div className="truncate text-[11px] text-slate-500">
+                        <div className="truncate text-[11px] text-[#6B6B66]">
                           {description}
                         </div>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400" />
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-[#7A7A74]" />
                   </a>
                 )
               )}
             </div>
 
-            <div className="mt-3 border-t border-slate-100 pt-3">
+            <div className="mt-3 border-t border-[#EFEFEC] pt-3">
               <a
                 href={MAIN_SITE_ORIGIN}
                 referrerPolicy="strict-origin-when-cross-origin"
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] py-2.5 text-xs font-semibold text-[#141413] transition hover:bg-[#F0F0EC]"
               >
-                <Home className="h-3.5 w-3.5 text-blue-300" />
+                <Home className="h-3.5 w-3.5 text-[#52524E]" />
                 <span>Go to BodhSetu Main Dashboard</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-slate-300" />
+                <ArrowUpRight className="h-3.5 w-3.5 text-[#6B6B66]" />
               </a>
             </div>
           </nav>

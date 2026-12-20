@@ -220,6 +220,14 @@ export default function CreatorStudioPage() {
     useState<TiptapNode>(EMPTY_TIPTAP_DOC);
   const [savingArticle, setSavingArticle] = useState(false);
 
+
+  // 1-Click Self-Onboarding State
+  const [onboardName, setOnboardName] = useState("");
+  const [onboardHandle, setOnboardHandle] = useState("");
+  const [onboardCollege, setOnboardCollege] = useState("");
+  const [onboardExpertise, setOnboardExpertise] = useState("");
+  const [onboarding, setOnboarding] = useState(false);
+
   // Profile Form State
   const [profName, setProfName] = useState("");
   const [profHandle, setProfHandle] = useState("");
@@ -453,6 +461,44 @@ export default function CreatorStudioPage() {
       is_creator: false,
       creator_handle: null,
     });
+  };
+
+  const handleSelfOnboard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setOnboarding(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/creator/onboard`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          display_name: onboardName.trim(),
+          handle: onboardHandle.trim() || null,
+          college: onboardCollege.trim(),
+          expertise: onboardExpertise.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        flash("error", data?.detail || "Could not activate Creator Studio.");
+        return;
+      }
+      setAuth((prev) => ({
+        ...prev,
+        is_creator: true,
+        creator_handle: data?.creator?.handle || prev.creator_handle,
+      }));
+      await loadCreatorOverview(token);
+      setActiveTab("write");
+      flash("ok", "Educator profile ready! Start writing your first guide.");
+    } catch {
+      flash("error", "Network error while setting up your profile.");
+    } finally {
+      setOnboarding(false);
+    }
   };
 
   const startNewArticle = () => {
@@ -860,43 +906,126 @@ export default function CreatorStudioPage() {
     );
   }
 
-  // Gate 2: Signed In, Not Invited & Not Admin
+  // Gate 2: Signed In, First-Time Educator Setup (Opens Editor Immediately)
   if (!auth.is_creator && !auth.is_admin) {
     return (
       <div className="min-h-screen bg-[#F7F7F5] text-[#141413]">
         <Navbar />
-        <main className="mx-auto max-w-lg px-4 py-14">
-          <div className="rounded-2xl border border-[#E4E4E0] bg-white p-6 sm:p-8">
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Invite-Only Program
-            </span>
-            <h1 className="mt-4 text-xl font-bold tracking-tight">
-              Creator access not enabled yet
-            </h1>
-            <p className="mt-2 text-xs leading-relaxed text-[#52524E] sm:text-sm">
-              Signed in as{" "}
-              <strong className="text-[#141413]">{auth.email}</strong>.
-              BodhSetu Creator Studio is strictly invite-only to maintain exam
-              quality and AdSense compliance. Ask the BodhSetu admin team to
-              whitelist your email.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center gap-2.5">
-              <Link
-                href="/"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#141413] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2A2A27] transition"
-              >
-                Back to Study Guides
-              </Link>
+        <main className="mx-auto max-w-lg px-4 py-8 sm:py-12">
+          <div className="rounded-2xl border border-[#E4E4E0] bg-white p-5 sm:p-7">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-900">
+                <FileEdit className="h-3.5 w-3.5" />
+                BodhSetu Educator Program
+              </span>
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E4E4E0] bg-white px-4 py-2.5 text-xs font-semibold text-[#141413] hover:bg-[#F7F7F5] transition cursor-pointer"
+                className="text-[11px] font-semibold text-[#6B6B66] hover:text-[#141413] cursor-pointer"
               >
-                <LogOut className="h-3.5 w-3.5" />
-                Switch Google Account
+                Switch Account
               </button>
             </div>
+
+            <h1 className="mt-4 text-xl font-bold tracking-tight sm:text-2xl">
+              Create your educator profile
+            </h1>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#52524E] sm:text-sm">
+              Write unit-wise CS &amp; engineering guides like GeeksforGeeks.
+              Once approved by BodhSetu editors, earn{" "}
+              <strong className="text-[#141413]">70% net AdSense share</strong>{" "}
+              via UPI.
+            </p>
+
+            {notice && (
+              <div
+                className={`mt-4 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                  notice.kind === "error"
+                    ? "border-red-200 bg-red-50 text-red-900"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-900"
+                }`}
+              >
+                {notice.text}
+              </div>
+            )}
+
+            <form onSubmit={handleSelfOnboard} className="mt-5 space-y-3.5">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[#52524E]">
+                  Your Name *
+                </label>
+                <input
+                  required
+                  type="text"
+                  minLength={2}
+                  value={onboardName}
+                  onChange={(e) => setOnboardName(e.target.value)}
+                  placeholder="e.g. Aarav Sharma"
+                  className="w-full rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] px-3.5 py-2.5 text-sm font-medium outline-none focus:border-[#141413] focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[#52524E]">
+                  Public Handle (optional)
+                </label>
+                <div className="flex items-center rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] px-3.5 focus-within:border-[#141413] focus-within:bg-white">
+                  <span className="text-xs font-semibold text-[#7A7A74]">@</span>
+                  <input
+                    type="text"
+                    value={onboardHandle}
+                    onChange={(e) =>
+                      setOnboardHandle(
+                        e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "")
+                      )
+                    }
+                    placeholder="aarav_cs"
+                    className="w-full bg-transparent py-2.5 pl-1 font-mono text-sm outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#52524E]">
+                    College / Institute
+                  </label>
+                  <input
+                    type="text"
+                    value={onboardCollege}
+                    onChange={(e) => setOnboardCollege(e.target.value)}
+                    placeholder="e.g. UIT-RGPV, Bhopal"
+                    className="w-full rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] px-3.5 py-2.5 text-xs outline-none focus:border-[#141413] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#52524E]">
+                    Subjects You Teach
+                  </label>
+                  <input
+                    type="text"
+                    value={onboardExpertise}
+                    onChange={(e) => setOnboardExpertise(e.target.value)}
+                    placeholder="e.g. OS, DBMS, Java"
+                    className="w-full rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] px-3.5 py-2.5 text-xs outline-none focus:border-[#141413] focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={onboarding}
+                className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#141413] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#2A2A27] disabled:opacity-50 cursor-pointer"
+              >
+                <FileEdit className="h-4 w-4" />
+                {onboarding ? "Setting up..." : "Create Profile & Open Editor"}
+              </button>
+            </form>
+
+            <p className="mt-4 text-center text-[11px] text-[#7A7A74]">
+              Signed in as {auth.email} · All guides go through quality review
+              before publishing.
+            </p>
           </div>
         </main>
       </div>
