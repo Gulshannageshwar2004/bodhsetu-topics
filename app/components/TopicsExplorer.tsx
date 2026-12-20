@@ -1,21 +1,30 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
+  ArrowUpRight,
+  BadgeCheck,
   BookMarked,
   Calculator,
   Clock,
   Code2,
   Cpu,
   Database,
+  Eye,
+  FileEdit,
   Globe,
   Layers,
   Search,
   Server,
+  ThumbsUp,
   X,
 } from "lucide-react";
+
+const API_BASE = "https://api.bodhsetu.in";
+const SAFE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SAFE_HANDLE_RE = /^[a-z0-9_]{3,28}$/;
 
 export interface SafeSubject {
   id: string;
@@ -26,6 +35,29 @@ export interface SafeSubject {
   cardColor: string;
   unitCount: number;
   topicCount: number;
+}
+
+export interface CommunityGuideCard {
+  id: number;
+  title: string;
+  slug: string;
+  summary: string;
+  department_slug: string;
+  subject_slug: string;
+  subject_title: string;
+  unit_number: number;
+  difficulty: string;
+  reading_time_mins: number;
+  views_count: number;
+  helpful_count: number;
+  published_at: string | null;
+  author?: {
+    handle: string;
+    display_name: string;
+    avatar_url?: string | null;
+    is_verified?: boolean;
+    college?: string;
+  } | null;
 }
 
 interface DepartmentConfig {
@@ -229,6 +261,21 @@ const CARD_ACCENTS: Record<
   },
 };
 
+const DIFFICULTY_STYLES: Record<string, string> = {
+  Beginner: "bg-emerald-50 text-emerald-800 border-emerald-200/80",
+  Intermediate: "bg-amber-50 text-amber-900 border-amber-200/80",
+  Advanced: "bg-rose-50 text-rose-800 border-rose-200/80",
+};
+
+function isSafeHttpUrl(url?: string | null): url is string {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+  return (
+    trimmed.length <= 500 &&
+    (trimmed.startsWith("https://") || trimmed.startsWith("http://"))
+  );
+}
+
 function matchesDepartment(
   subject: SafeSubject,
   dept: DepartmentConfig
@@ -240,24 +287,68 @@ function matchesDepartment(
 
 export default function TopicsExplorer({
   subjects,
+  initialArticles,
 }: {
   subjects: SafeSubject[];
+  initialArticles?: CommunityGuideCard[];
 }) {
   const [query, setQuery] = useState("");
   const [selectedDept, setSelectedDept] = useState<string>("all");
+  const [guideSort, setGuideSort] = useState<"latest" | "popular">("latest");
+  const [guides, setGuides] = useState<CommunityGuideCard[]>(
+    initialArticles ?? []
+  );
+  const [guidesLoading, setGuidesLoading] = useState(
+    initialArticles === undefined
+  );
+  const [brokenAvatars, setBrokenAvatars] = useState<Record<number, boolean>>(
+    {}
+  );
   const coursesRef = useRef<HTMLElement>(null);
+
+  // Fetch approved community guides automatically if not pre-supplied via SSR
+  useEffect(() => {
+    if (initialArticles !== undefined) return;
+    let cancelled = false;
+
+    async function loadCommunityGuides() {
+      try {
+        const res = await fetch(`${API_BASE}/api/topics/articles?limit=48`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (!cancelled && Array.isArray(data?.articles)) {
+          setGuides(data.articles as CommunityGuideCard[]);
+        }
+      } catch {
+        // Silent fail — never block main subjects catalog
+      } finally {
+        if (!cancelled) setGuidesLoading(false);
+      }
+    }
+
+    loadCommunityGuides();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialArticles]);
 
   const normalizedQuery = query.trim().slice(0, 80).toLowerCase();
 
   const departmentCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const dept of DEPARTMENTS) {
-      counts[dept.id] = subjects.filter((s) =>
+      const subjectHits = subjects.filter((s) =>
         matchesDepartment(s, dept)
       ).length;
+      const guideHits = guides.filter(
+        (g) => g.department_slug === dept.id
+      ).length;
+      counts[dept.id] = subjectHits + guideHits;
     }
     return counts;
-  }, [subjects]);
+  }, [subjects, guides]);
 
   const activeDepartment = useMemo(
     () => DEPARTMENTS.find((d) => d.id === selectedDept) || null,
@@ -276,6 +367,31 @@ export default function TopicsExplorer({
     });
   }, [subjects, activeDepartment, normalizedQuery]);
 
+  const filteredGuides = useMemo(() => {
+    const base = guides.filter((g) => {
+      if (!SAFE_SLUG_RE.test(g.slug)) return false;
+      if (activeDepartment && g.department_slug !== activeDepartment.id) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      const haystack = [
+        g.title,
+        g.subject_title,
+        g.summary,
+        g.author?.display_name || "",
+        g.author?.handle || "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(normalizedQuery);
+    });
+
+    if (guideSort === "popular") {
+      return [...base].sort((a, b) => b.views_count - a.views_count);
+    }
+    return base;
+  }, [guides, activeDepartment, normalizedQuery, guideSort]);
+
   const handleSelectDepartment = (deptId: string) => {
     setSelectedDept((prev) => (prev === deptId ? "all" : deptId));
     if (deptId !== "all" && typeof window !== "undefined") {
@@ -291,31 +407,38 @@ export default function TopicsExplorer({
   return (
     <>
       {/* Compact Mobile-First Search Header */}
-      <section className="border-b border-slate-200/80 bg-white">
+      <section className="border-b border-[#E4E4E0] bg-white">
         <div className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
-              <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-blue-600">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-900">
                 <span>BodhSetu Topics</span>
                 <span className="h-1 w-1 rounded-full bg-slate-300" />
-                <span className="text-slate-500">
+                <span className="text-slate-500 tabular-nums">
                   {subjects.length}{" "}
-                  {subjects.length === 1 ? "Course" : "Courses"} Live
+                  {subjects.length === 1 ? "Course" : "Courses"}
+                  {guides.length > 0 && (
+                    <>
+                      {" "}
+                      · {guides.length}{" "}
+                      {guides.length === 1 ? "Guide" : "Guides"}
+                    </>
+                  )}
                 </span>
               </div>
-              <h1 className="mt-1.5 text-xl font-extrabold tracking-tight text-slate-950 sm:text-3xl lg:text-[36px] lg:leading-[1.15]">
+              <h1 className="mt-1.5 text-xl font-extrabold tracking-tight text-[#141413] sm:text-3xl lg:text-[36px] lg:leading-[1.15]">
                 Learn subjects from fundamentals to exam mastery.
               </h1>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                Pick a department to open unit-wise roadmaps, code examples, and
-                concise topic guides.
+              <p className="mt-1.5 text-xs leading-relaxed text-[#52524E] sm:text-sm">
+                Pick a department to open unit-wise roadmaps, reviewed educator
+                guides, and exam-ready code explanations.
               </p>
             </div>
 
-            {/* Instant Search Box */}
+            {/* Instant Search Box (Searches Courses + Community Guides) */}
             <div className="w-full lg:max-w-sm">
               <label htmlFor="topics-search" className="sr-only">
-                Search subjects and topics
+                Search subjects, guides, and educators
               </label>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -325,8 +448,8 @@ export default function TopicsExplorer({
                   value={query}
                   maxLength={80}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Try searching Compiler, Cloud, Maths..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 pl-10 pr-9 text-xs font-medium text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-slate-900 focus:bg-white sm:text-sm"
+                  placeholder="Search Compiler, Cloud, Maths, or author..."
+                  className="w-full rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] py-2.5 pl-10 pr-9 text-base font-medium text-[#141413] placeholder:text-[#7A7A74] outline-none transition focus:border-[#141413] focus:bg-white sm:text-sm"
                 />
                 {query && (
                   <button
@@ -350,11 +473,11 @@ export default function TopicsExplorer({
         <section id="departments" aria-label="Departments">
           <div className="mb-3.5 flex items-center justify-between gap-2 sm:mb-4">
             <div>
-              <h2 className="text-base font-bold tracking-tight text-slate-950 sm:text-xl">
+              <h2 className="text-base font-bold tracking-tight text-[#141413] sm:text-xl">
                 Departments &amp; Tracks
               </h2>
-              <p className="text-[11px] text-slate-500 sm:text-xs">
-                Tap a track to filter full courses and unit-wise guides
+              <p className="text-[11px] text-[#6B6B66] sm:text-xs">
+                Tap a track to filter full courses and community study guides
               </p>
             </div>
 
@@ -362,7 +485,7 @@ export default function TopicsExplorer({
               <button
                 type="button"
                 onClick={() => setSelectedDept("all")}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-50 transition cursor-pointer shrink-0"
+                className="rounded-lg border border-[#E4E4E0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#141413] hover:bg-[#F7F7F5] transition cursor-pointer shrink-0"
               >
                 Show All
               </button>
@@ -385,7 +508,7 @@ export default function TopicsExplorer({
                     dept.surface
                   } ${
                     isSelected
-                      ? "ring-2 ring-slate-900 border-slate-900 shadow-sm"
+                      ? "ring-2 ring-[#141413] border-[#141413] shadow-sm"
                       : "shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
                   }`}
                 >
@@ -424,31 +547,35 @@ export default function TopicsExplorer({
         >
           <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 sm:mb-5">
             <div className="min-w-0">
-              <h2 className="text-base font-bold tracking-tight text-slate-950 sm:text-xl">
+              <h2 className="text-base font-bold tracking-tight text-[#141413] sm:text-xl">
                 {activeDepartment ? activeDepartment.name : "All Subjects"}
               </h2>
-              <p className="text-[11px] text-slate-500 sm:text-xs">
+              <p className="text-[11px] text-[#6B6B66] sm:text-xs">
                 {activeDepartment
                   ? "Full syllabus, unit breakdowns, and detailed study guides"
                   : "Open any subject for unit-wise syllabus and topic guides"}
               </p>
             </div>
 
-            <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 tabular-nums">
+            <span className="rounded-lg border border-[#E4E4E0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#52524E] tabular-nums">
               {filteredSubjects.length}{" "}
               {filteredSubjects.length === 1 ? "Subject" : "Subjects"}
             </span>
           </div>
 
           {filteredSubjects.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-9 text-center">
-              <p className="text-sm font-bold text-slate-900">
+            <div className="rounded-2xl border border-dashed border-[#D6D6CF] bg-white px-5 py-9 text-center">
+              <p className="text-sm font-bold text-[#141413]">
                 {normalizedQuery
                   ? `No subjects matched "${query.trim()}"`
-                  : `${activeDepartment?.name || "This track"} guides are being prepared`}
+                  : `${activeDepartment?.name || "This track"} courses are being prepared`}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {normalizedQuery
+              <p className="mt-1 text-xs text-[#6B6B66]">
+                {filteredGuides.length > 0
+                  ? `Explore ${filteredGuides.length} approved educator ${
+                      filteredGuides.length === 1 ? "guide" : "guides"
+                    } below.`
+                  : normalizedQuery
                   ? "Try another keyword like Compiler, Cloud, Web, or Maths."
                   : "Browse all live subjects right now while new unit-wise courses roll out."}
               </p>
@@ -458,7 +585,7 @@ export default function TopicsExplorer({
                   setQuery("");
                   setSelectedDept("all");
                 }}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition cursor-pointer"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#141413] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A27] transition cursor-pointer"
               >
                 View All Live Subjects
               </button>
@@ -474,9 +601,8 @@ export default function TopicsExplorer({
                   <Link
                     key={subject.id}
                     href={`/${subject.slug}`}
-                    className={`group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] ${style.hoverBorder}`}
+                    className={`group relative flex flex-col overflow-hidden rounded-2xl border border-[#E4E4E0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] ${style.hoverBorder}`}
                   >
-                    {/* Slim Top Accent */}
                     <div className={`h-1 w-full ${style.topBar}`} />
 
                     <div className="flex flex-1 flex-col justify-between p-3.5 sm:p-5">
@@ -538,6 +664,232 @@ export default function TopicsExplorer({
             </div>
           )}
         </section>
+
+        {/* SECTION 3: Reviewed Community Study Guides (With Author Attribution & Reads) */}
+        {(guidesLoading || guides.length > 0) && (
+          <section
+            id="community-guides"
+            aria-label="Reviewed Community Study Guides"
+            className="mt-9 sm:mt-12"
+          >
+            <div className="mb-3.5 flex flex-col gap-3 sm:mb-5 sm:flex-row sm:items-end sm:justify-between">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold tracking-tight text-[#141413] sm:text-xl">
+                  {activeDepartment
+                    ? `${activeDepartment.shortName} Study Guides`
+                    : "Reviewed Educator Guides"}
+                </h2>
+                <p className="text-[11px] text-[#6B6B66] sm:text-xs">
+                  Editorially verified articles written by BodhSetu educators
+                  and students
+                </p>
+              </div>
+
+              {filteredGuides.length > 1 && (
+                <div className="inline-flex self-start rounded-xl border border-[#E4E4E0] bg-white p-1 sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setGuideSort("latest")}
+                    className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                      guideSort === "latest"
+                        ? "bg-[#141413] text-white"
+                        : "text-[#52524E] hover:text-[#141413]"
+                    }`}
+                  >
+                    Latest
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGuideSort("popular")}
+                    className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                      guideSort === "popular"
+                        ? "bg-[#141413] text-white"
+                        : "text-[#52524E] hover:text-[#141413]"
+                    }`}
+                  >
+                    Most Read
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {guidesLoading ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="h-48 animate-pulse rounded-2xl border border-[#E4E4E0] bg-white"
+                  />
+                ))}
+              </div>
+            ) : filteredGuides.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#D6D6CF] bg-white px-5 py-8 text-center">
+                <p className="text-sm font-bold text-[#141413]">
+                  No educator guides matched this filter yet
+                </p>
+                <p className="mt-1 text-xs text-[#6B6B66]">
+                  {normalizedQuery
+                    ? `No published guide matched "${query.trim()}".`
+                    : "Be the first educator to publish a guide in this track."}
+                </p>
+                <Link
+                  href="/creator-studio"
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#141413] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A27] transition"
+                >
+                  <FileEdit className="h-3.5 w-3.5" />
+                  Write a Guide
+                </Link>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
+                {filteredGuides.map((guide) => {
+                  const diffClass =
+                    DIFFICULTY_STYLES[guide.difficulty] ||
+                    DIFFICULTY_STYLES.Beginner;
+                  const authorHandle =
+                    guide.author?.handle &&
+                    SAFE_HANDLE_RE.test(guide.author.handle)
+                      ? guide.author.handle
+                      : null;
+                  const authorName =
+                    guide.author?.display_name || "BodhSetu Educator";
+                  const authorAvatar =
+                    isSafeHttpUrl(guide.author?.avatar_url) &&
+                    !brokenAvatars[guide.id]
+                      ? guide.author!.avatar_url!
+                      : null;
+
+                  return (
+                    <article
+                      key={guide.id}
+                      className="group flex flex-col justify-between rounded-2xl border border-[#E4E4E0] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:-translate-y-0.5 hover:border-[#141413] hover:shadow-md"
+                    >
+                      <div>
+                        {/* Subject + Difficulty Pills */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex max-w-[72%] items-center gap-1 truncate rounded-md border border-[#E4E4E0] bg-[#FAFAF8] px-2 py-0.5 text-[10px] font-bold text-[#141413]">
+                            <Layers className="h-3 w-3 shrink-0 text-[#52524E]" />
+                            <span className="truncate">
+                              {guide.subject_title} · Unit {guide.unit_number}
+                            </span>
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${diffClass}`}
+                          >
+                            {guide.difficulty}
+                          </span>
+                        </div>
+
+                        {/* Title + Summary -> Guide Detail Page */}
+                        <Link
+                          href={`/guide/${guide.slug}`}
+                          className="mt-3 block outline-none focus-visible:underline"
+                        >
+                          <h3 className="text-sm font-bold leading-snug text-[#141413] transition-colors group-hover:text-emerald-900 sm:text-base line-clamp-2">
+                            {guide.title}
+                          </h3>
+                          {guide.summary && (
+                            <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[#52524E]">
+                              {guide.summary}
+                            </p>
+                          )}
+                        </Link>
+                      </div>
+
+                      {/* Author Attribution Strip + Read Metrics */}
+                      <div className="mt-4 space-y-3 border-t border-[#EFEFEC] pt-3">
+                        <div className="flex items-center justify-between gap-2">
+                          {authorHandle ? (
+                            <Link
+                              href={`/creator/${authorHandle}`}
+                              className="flex min-w-0 items-center gap-2 rounded-lg transition hover:opacity-80"
+                            >
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#141413] text-[10px] font-bold text-white">
+                                {authorAvatar ? (
+                                  /* eslint-disable-next-line @next/next/no-img-element */
+                                  <img
+                                    src={authorAvatar}
+                                    alt={authorName}
+                                    referrerPolicy="no-referrer"
+                                    onError={() =>
+                                      setBrokenAvatars((prev) => ({
+                                        ...prev,
+                                        [guide.id]: true,
+                                      }))
+                                    }
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  authorName.charAt(0).toUpperCase()
+                                )}
+                              </span>
+                              <span className="flex min-w-0 items-center gap-1">
+                                <span className="truncate text-xs font-semibold text-[#141413]">
+                                  {authorName}
+                                </span>
+                                {guide.author?.is_verified && (
+                                  <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                                )}
+                              </span>
+                            </Link>
+                          ) : (
+                            <span className="truncate text-xs font-semibold text-[#52524E]">
+                              {authorName}
+                            </span>
+                          )}
+
+                          <Link
+                            href={`/guide/${guide.slug}`}
+                            className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-[#141413] hover:text-emerald-900"
+                          >
+                            Read
+                            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                          </Link>
+                        </div>
+
+                        <div className="flex items-center gap-3 text-[11px] font-medium text-[#6B6B66] tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3 w-3 text-[#7A7A74]" />
+                            {guide.reading_time_mins} min
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Eye className="h-3 w-3 text-[#7A7A74]" />
+                            {guide.views_count.toLocaleString("en-IN")} reads
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <ThumbsUp className="h-3 w-3 text-[#7A7A74]" />
+                            {guide.helpful_count.toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Subtle, Editorial Educator Callout */}
+            <div className="mt-6 flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#E4E4E0] bg-white px-4 py-4 sm:flex-row sm:items-center sm:px-5">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#141413] sm:text-sm">
+                  Teach a subject you know well on BodhSetu Topics
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#6B6B66] sm:text-xs">
+                  Submit structured study guides for editorial review and earn
+                  70% net AdSense share via UPI.
+                </p>
+              </div>
+              <Link
+                href="/creator-studio"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#141413] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#2A2A27]"
+              >
+                <FileEdit className="h-3.5 w-3.5" />
+                <span>Open Creator Studio</span>
+                <ArrowUpRight className="h-3.5 w-3.5 text-white/75" />
+              </Link>
+            </div>
+          </section>
+        )}
       </div>
     </>
   );
