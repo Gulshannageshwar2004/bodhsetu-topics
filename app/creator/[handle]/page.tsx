@@ -3,20 +3,23 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import {
   ArrowLeft,
-  ArrowRight,
   BadgeCheck,
   BookOpen,
   Calendar,
-  Clock,
   ExternalLink,
-  Eye,
   GraduationCap,
-  Layers,
-  ThumbsUp,
 } from "lucide-react";
 import Navbar from "../../components/Navbar";
+import {
+  CreatorAvatar,
+  CreatorGuidesList,
+  CreatorStatsStrip,
+  ShareProfileButton,
+  type PublicArticleItem,
+} from "./CreatorProfileWidgets";
 
 const API_BASE = "https://api.bodhsetu.in";
+const SITE_TOPICS_ORIGIN = "https://bodhsetu.in/topics";
 
 interface CreatorProfileResponse {
   creator: {
@@ -35,38 +38,28 @@ interface CreatorProfileResponse {
     published_guides: number;
     total_reads: number;
     total_helpful: number;
+    profile_visits?: number;
   };
-  articles: {
-    id: number;
-    title: string;
-    slug: string;
-    summary: string;
-    department_slug: string;
-    subject_slug: string;
-    subject_title: string;
-    unit_number: number;
-    difficulty: string;
-    reading_time_mins: number;
-    views_count: number;
-    helpful_count: number;
-    published_at: string | null;
-  }[];
+  articles: PublicArticleItem[];
 }
 
 const BANNER_THEMES: Record<string, string> = {
-  slate: "bg-slate-900",
-  blue: "bg-blue-900",
-  teal: "bg-teal-900",
-  emerald: "bg-emerald-900",
-  amber: "bg-amber-900",
-  indigo: "bg-indigo-950",
+  slate: "bg-[#181817]",
+  blue: "bg-slate-800",
+  teal: "bg-teal-950",
+  emerald: "bg-emerald-950",
+  amber: "bg-amber-950",
+  indigo: "bg-zinc-900",
 };
 
-const DIFFICULTY_STYLES: Record<string, string> = {
-  Beginner: "bg-emerald-50 text-emerald-700 border-emerald-200/70",
-  Intermediate: "bg-amber-50 text-amber-800 border-amber-200/80",
-  Advanced: "bg-rose-50 text-rose-700 border-rose-200/70",
-};
+function isSafeHttpUrl(url?: string | null): url is string {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+  return (
+    trimmed.length <= 500 &&
+    (trimmed.startsWith("https://") || trimmed.startsWith("http://"))
+  );
+}
 
 async function fetchCreatorProfile(
   handle: string
@@ -94,13 +87,28 @@ export async function generateMetadata({
   const { handle } = await params;
   const data = await fetchCreatorProfile(handle);
   if (!data) {
-    return { title: "Creator Not Found" };
+    return { title: "Educator Not Found — BodhSetu" };
   }
+
+  const canonical = `${SITE_TOPICS_ORIGIN}/creator/${data.creator.handle}`;
+  const title = `${data.creator.display_name} (@${data.creator.handle}) — BodhSetu Educator`;
+  const description =
+    data.creator.bio ||
+    `Read ${data.stats.published_guides} reviewed CS & engineering study guides by ${data.creator.display_name} on BodhSetu Topics.`;
+
   return {
-    title: `${data.creator.display_name} (@${data.creator.handle})`,
-    description:
-      data.creator.bio ||
-      `Read engineering & computer science study guides by ${data.creator.display_name} on BodhSetu Topics.`,
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: {
+      title,
+      description,
+      url: canonical,
+      type: "profile",
+      ...(isSafeHttpUrl(data.creator.avatar_url)
+        ? { images: [{ url: data.creator.avatar_url }] }
+        : {}),
+    },
   };
 }
 
@@ -115,233 +123,161 @@ export default async function PublicCreatorProfilePage({
 
   const { creator, stats, articles } = data;
   const bannerBg = BANNER_THEMES[creator.banner_color] || BANNER_THEMES.slate;
-  const initial = (creator.display_name || "B").trim().charAt(0).toUpperCase();
+  const safeAvatarUrl = isSafeHttpUrl(creator.avatar_url)
+    ? creator.avatar_url
+    : null;
   const socialEntries = Object.entries(creator.social_links || {}).filter(
-    ([, url]) =>
-      typeof url === "string" &&
-      (url.startsWith("https://") || url.startsWith("http://"))
+    ([, url]) => isSafeHttpUrl(url)
   );
 
+  const profileJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "ProfilePage",
+    mainEntity: {
+      "@type": "Person",
+      name: creator.display_name,
+      alternateName: `@${creator.handle}`,
+      description: creator.bio || undefined,
+      url: `${SITE_TOPICS_ORIGIN}/creator/${creator.handle}`,
+      ...(safeAvatarUrl ? { image: safeAvatarUrl } : {}),
+      ...(creator.college
+        ? {
+            affiliation: {
+              "@type": "EducationalOrganization",
+              name: creator.college,
+            },
+          }
+        : {}),
+      ...(socialEntries.length > 0
+        ? { sameAs: socialEntries.map(([, url]) => url) }
+        : {}),
+    },
+  };
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
+    <div className="min-h-screen bg-[#F7F7F5] text-[#141413]">
       <Navbar />
 
-      <main className="mx-auto max-w-5xl px-3.5 py-5 sm:px-6 sm:py-8 lg:px-8">
-        <div className="mb-4">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(profileJsonLd).replace(/</g, "\\u003c"),
+        }}
+      />
+
+      <main className="mx-auto max-w-5xl px-3.5 py-5 pb-16 sm:px-6 sm:py-8 lg:px-8">
+        <div className="mb-4 flex items-center justify-between gap-2">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-950"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B6B66] transition hover:text-[#141413]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Topics
           </Link>
+
+          <ShareProfileButton
+            displayName={creator.display_name}
+            handle={creator.handle}
+          />
         </div>
 
-        {/* YouTube-Channel Style Profile Header Card */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        {/* Editorial Creator Header Card */}
+        <section className="overflow-hidden rounded-2xl border border-[#E4E4E0] bg-white shadow-[0_1px_3px_rgba(20,20,19,0.04)]">
           {/* Clean Solid Editorial Banner */}
           <div className={`h-24 sm:h-32 w-full ${bannerBg} relative`}>
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.12),transparent_55%)]" />
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.10),transparent_58%)]" />
           </div>
 
           <div className="px-4 pb-5 sm:px-7 sm:pb-7">
             {/* Avatar + Name Row */}
-            <div className="-mt-10 sm:-mt-12 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="flex items-end gap-3.5 sm:gap-4 min-w-0">
-                <div className="flex h-20 w-20 sm:h-24 sm:w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-slate-900 text-2xl font-extrabold text-white shadow-sm">
-                  {creator.avatar_url ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={creator.avatar_url}
-                      alt={creator.display_name}
-                      className="h-full w-full object-cover"
+            <div className="-mt-10 sm:-mt-12 flex items-end gap-3.5 sm:gap-4 min-w-0">
+              <CreatorAvatar
+                avatarUrl={safeAvatarUrl}
+                displayName={creator.display_name}
+              />
+
+              <div className="min-w-0 pb-0.5">
+                <div className="flex items-center gap-1.5">
+                  <h1 className="truncate text-lg font-extrabold tracking-tight text-[#141413] sm:text-2xl">
+                    {creator.display_name}
+                  </h1>
+                  {creator.is_verified && (
+                    <BadgeCheck
+                      className="h-5 w-5 shrink-0 text-emerald-700"
+                      aria-label="Verified Educator"
                     />
-                  ) : (
-                    initial
                   )}
                 </div>
-
-                <div className="min-w-0 pb-0.5">
-                  <div className="flex items-center gap-1.5">
-                    <h1 className="truncate text-lg font-extrabold tracking-tight text-slate-950 sm:text-2xl">
-                      {creator.display_name}
-                    </h1>
-                    {creator.is_verified && (
-                      <BadgeCheck
-                        className="h-5 w-5 shrink-0 text-blue-600"
-                        aria-label="Verified Educator"
-                      />
-                    )}
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-slate-500">
-                    <span>@{creator.handle}</span>
-                    {creator.joined_at && (
-                      <span className="inline-flex items-center gap-1">
-                        <Calendar className="h-3 w-3 text-slate-400" />
-                        Joined {creator.joined_at}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Compact Stats Strip */}
-              <div className="grid grid-cols-3 divide-x divide-slate-200/80 rounded-xl border border-slate-200/80 bg-slate-50/80 py-2.5 sm:min-w-[270px]">
-                <div className="px-3 text-center">
-                  <div className="text-sm font-extrabold text-slate-950 tabular-nums sm:text-base">
-                    {stats.published_guides}
-                  </div>
-                  <div className="text-[10px] font-medium text-slate-500">
-                    Guides
-                  </div>
-                </div>
-                <div className="px-3 text-center">
-                  <div className="text-sm font-extrabold text-slate-950 tabular-nums sm:text-base">
-                    {stats.total_reads.toLocaleString("en-IN")}
-                  </div>
-                  <div className="text-[10px] font-medium text-slate-500">
-                    Reads
-                  </div>
-                </div>
-                <div className="px-3 text-center">
-                  <div className="text-sm font-extrabold text-blue-600 tabular-nums sm:text-base">
-                    {stats.total_helpful.toLocaleString("en-IN")}
-                  </div>
-                  <div className="text-[10px] font-medium text-slate-500">
-                    Helpful
-                  </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-[#6B6B66]">
+                  <span className="font-mono">@{creator.handle}</span>
+                  {creator.joined_at && (
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="h-3 w-3 text-[#7A7A74]" />
+                      Joined {creator.joined_at}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
 
             {/* Bio + College + Expertise + Social Links */}
-            <div className="mt-4 space-y-3">
-              {creator.bio && (
-                <p className="max-w-2xl text-xs leading-relaxed text-slate-600 sm:text-sm">
-                  {creator.bio}
-                </p>
-              )}
+            {(creator.bio ||
+              creator.college ||
+              creator.expertise ||
+              socialEntries.length > 0) && (
+              <div className="mt-4 space-y-3">
+                {creator.bio && (
+                  <p className="max-w-2xl text-xs leading-relaxed text-[#52524E] sm:text-sm">
+                    {creator.bio}
+                  </p>
+                )}
 
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                {creator.college && (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-slate-700">
-                    <GraduationCap className="h-3.5 w-3.5 text-blue-600" />
-                    {creator.college}
-                  </span>
-                )}
-                {creator.expertise && (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-slate-700">
-                    <BookOpen className="h-3.5 w-3.5 text-emerald-600" />
-                    {creator.expertise}
-                  </span>
-                )}
-                {socialEntries.map(([platform, url]) => (
-                  <a
-                    key={platform}
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer nofollow"
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 capitalize text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
-                  >
-                    <span>{platform}</span>
-                    <ExternalLink className="h-3 w-3 text-slate-400" />
-                  </a>
-                ))}
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                  {creator.college && (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E4E0] bg-[#FAFAF8] px-2.5 py-1 text-[#141413]">
+                      <GraduationCap className="h-3.5 w-3.5 text-[#52524E]" />
+                      {creator.college}
+                    </span>
+                  )}
+                  {creator.expertise && (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E4E0] bg-[#FAFAF8] px-2.5 py-1 text-[#141413]">
+                      <BookOpen className="h-3.5 w-3.5 text-emerald-700" />
+                      {creator.expertise}
+                    </span>
+                  )}
+                  {socialEntries.map(([platform, url]) => (
+                    <a
+                      key={platform}
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#E4E4E0] bg-white px-2.5 py-1 capitalize text-[#141413] transition hover:border-[#141413]"
+                    >
+                      <span>{platform}</span>
+                      <ExternalLink className="h-3 w-3 text-[#7A7A74]" />
+                    </a>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
+
+            {/* Live 4-Metric Bar (2x2 on Phone, 4-Col on Laptop + Unique Visit Tracker) */}
+            <CreatorStatsStrip
+              handle={creator.handle}
+              publishedGuides={stats.published_guides}
+              totalReads={stats.total_reads}
+              initialProfileVisits={stats.profile_visits ?? 0}
+              totalHelpful={stats.total_helpful}
+            />
           </div>
         </section>
 
-        {/* Published Guides Section */}
-        <section className="mt-7 sm:mt-9">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold tracking-tight text-slate-950 sm:text-xl">
-                Published Guides
-              </h2>
-              <p className="text-[11px] text-slate-500 sm:text-xs">
-                Reviewed study guides and code tutorials by{" "}
-                {creator.display_name}
-              </p>
-            </div>
-            <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 tabular-nums">
-              {articles.length} {articles.length === 1 ? "Guide" : "Guides"}
-            </span>
-          </div>
-
-          {articles.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-              <p className="text-sm font-bold text-slate-800">
-                No guides published yet
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Check back soon for new tutorials from @{creator.handle}.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-              {articles.map((article) => {
-                const diffClass =
-                  DIFFICULTY_STYLES[article.difficulty] ||
-                  DIFFICULTY_STYLES.Beginner;
-
-                return (
-                  <Link
-                    key={article.id}
-                    href={`/guide/${article.slug}`}
-                    className="group flex flex-col justify-between rounded-2xl border border-slate-200/85 bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                          <Layers className="h-3 w-3 text-blue-600" />
-                          {article.subject_title} · Unit {article.unit_number}
-                        </span>
-                        <span
-                          className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${diffClass}`}
-                        >
-                          {article.difficulty}
-                        </span>
-                      </div>
-
-                      <h3 className="mt-3 text-sm font-bold leading-snug text-slate-950 transition-colors group-hover:text-blue-700 sm:text-base line-clamp-2">
-                        {article.title}
-                      </h3>
-
-                      {article.summary && (
-                        <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
-                          {article.summary}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] font-medium text-slate-500 tabular-nums">
-                      <div className="flex items-center gap-3">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="h-3 w-3 text-slate-400" />
-                          {article.reading_time_mins} min
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Eye className="h-3 w-3 text-slate-400" />
-                          {article.views_count}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <ThumbsUp className="h-3 w-3 text-slate-400" />
-                          {article.helpful_count}
-                        </span>
-                      </div>
-
-                      <span className="inline-flex items-center gap-1 font-semibold text-blue-600">
-                        Read
-                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                      </span>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        {/* Filterable & Sortable Published Guides */}
+        <CreatorGuidesList
+          articles={articles}
+          creatorName={creator.display_name}
+          creatorHandle={creator.handle}
+        />
       </main>
     </div>
   );
