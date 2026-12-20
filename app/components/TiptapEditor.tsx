@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
@@ -38,6 +38,26 @@ export const EMPTY_TIPTAP_DOC: TiptapNode = {
   content: [{ type: "paragraph" }],
 };
 
+const BLOCK_NODE_TYPES = new Set([
+  "doc",
+  "paragraph",
+  "heading",
+  "blockquote",
+  "codeBlock",
+  "bulletList",
+  "orderedList",
+  "listItem",
+]);
+
+function extractTextFromNode(node?: TiptapNode): string {
+  if (!node) return "";
+  if (node.type === "hardBreak") return " ";
+  if (typeof node.text === "string") return node.text;
+  if (!Array.isArray(node.content)) return "";
+  const inner = node.content.map(extractTextFromNode).join("");
+  return BLOCK_NODE_TYPES.has(node.type ?? "") ? `${inner} ` : inner;
+}
+
 function countWords(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
@@ -49,7 +69,23 @@ export default function TiptapEditor({
   editorKey,
   onChange,
 }: TiptapEditorProps) {
-  const [wordCount, setWordCount] = useState(0);
+  return (
+    <TiptapEditorInner
+      key={editorKey}
+      initialContent={initialContent}
+      onChange={onChange}
+    />
+  );
+}
+
+function TiptapEditorInner({
+  initialContent,
+  onChange,
+}: Omit<TiptapEditorProps, "editorKey">) {
+  const safeInitial = initialContent || EMPTY_TIPTAP_DOC;
+  const [wordCount, setWordCount] = useState(() =>
+    countWords(extractTextFromNode(safeInitial))
+  );
   const [linkBarOpen, setLinkBarOpen] = useState(false);
   const [linkInput, setLinkInput] = useState("");
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -75,7 +111,7 @@ export default function TiptapEditor({
           "Start writing your concept explanation, worked steps, code examples, and exam tips...",
       }),
     ],
-    content: initialContent,
+    content: safeInitial,
     editorProps: {
       attributes: {
         class:
@@ -90,26 +126,11 @@ export default function TiptapEditor({
           "[&_hr]:my-5 [&_hr]:border-[#E4E4E0]",
       },
     },
-    onCreate: ({ editor: ed }) => {
-      setWordCount(countWords(ed.getText()));
-    },
     onUpdate: ({ editor: ed }) => {
       setWordCount(countWords(ed.getText()));
       onChange(ed.getJSON() as TiptapNode);
     },
   });
-
-  // Sync editor when user switches between drafts or starts a new guide
-  useEffect(() => {
-    if (!editor) return;
-    editor.commands.setContent(initialContent || EMPTY_TIPTAP_DOC, {
-      emitUpdate: false,
-    });
-    setWordCount(countWords(editor.getText()));
-    setLinkBarOpen(false);
-    setLinkError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editorKey, editor]);
 
   const openLinkBar = () => {
     if (!editor) return;
@@ -341,7 +362,7 @@ export default function TiptapEditor({
           />
         </div>
 
-        {/* Inline Link Input Bar (Replaces browser prompt/alert) */}
+        {/* Inline Link Input Bar */}
         {linkBarOpen && (
           <form
             onSubmit={applyLink}
