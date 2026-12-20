@@ -1,1 +1,105 @@
 @import "tailwindcss";
+
+/* =========================================================
+   BodhSetu Topics Interactive Motion Layer (60fps GPU)
+   ========================================================= */
+@keyframes bsFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bsModalPop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bsBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bsShimmerSweep {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes bsPopTick {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.4;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.bs-fade-up {
+  animation: bsFadeUp 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bs-modal-pop {
+  animation: bsModalPop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bs-backdrop-fade {
+  animation: bsBackdropFade 180ms ease-out both;
+}
+
+.bs-pop-tick {
+  animation: bsPopTick 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bs-press {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.bs-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.bs-shimmer-light {
+  background: linear-gradient(90deg, #efefe9 25%, #f8f8f5 50%, #efefe9 75%);
+  background-size: 200% 100%;
+  animation: bsShimmerSweep 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bs-fade-up,
+  .bs-modal-pop,
+  .bs-backdrop-fade,
+  .bs-pop-tick,
+  .bs-shimmer-light {
+    animation: none !important;
+  }
+  .bs-press:active {
+    transform: none !important;
+  }
+}
