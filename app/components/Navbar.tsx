@@ -90,10 +90,23 @@ export default function Navbar() {
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 8);
-    onScroll();
+    const raf = window.requestAnimationFrame(onScroll);
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, []);
+
+  // Lock background page scroll while mobile drawer is open
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileMenuOpen]);
 
   // Two-way logout sync with Creator Studio
   useEffect(() => {
@@ -106,9 +119,11 @@ export default function Navbar() {
     return () => window.removeEventListener("bodhsetu-auth-logout", onLogout);
   }, []);
 
-  // Lightweight session check (only calls API if a token is stored)
+  // Lightweight session check with 10s timeout guard (never blocks UI)
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
 
     async function loadSession() {
       let token: string | null = null;
@@ -123,6 +138,7 @@ export default function Navbar() {
         const res = await fetch(`${API_BASE}/api/auth/me`, {
           headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
+          signal: controller.signal,
         });
         const data = await res.json().catch(() => null);
         if (cancelled || !data?.authenticated) return;
@@ -136,12 +152,16 @@ export default function Navbar() {
         });
       } catch {
         // Silent fail — navbar never blocks reading
+      } finally {
+        clearTimeout(timer);
       }
     }
 
     loadSession();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
     };
   }, [pathname]);
 
@@ -210,9 +230,9 @@ export default function Navbar() {
   return (
     <>
       <header
-        className={`sticky top-0 z-40 border-b bg-white/95 backdrop-blur-md transition-shadow duration-200 ${
+        className={`sticky top-0 z-40 border-b bg-white/95 backdrop-blur-md transition-all duration-200 ${
           isScrolled
-            ? "border-[#E4E4E0] shadow-[0_2px_10px_rgba(20,20,19,0.05)]"
+            ? "border-[#E4E4E0] shadow-[0_2px_12px_rgba(20,20,19,0.06)]"
             : "border-[#E4E4E0]/85 shadow-none"
         }`}
       >
@@ -222,7 +242,7 @@ export default function Navbar() {
             <Link
               href="/"
               aria-label="BodhSetu Topics Home"
-              className="flex shrink-0 items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#141413]"
+              className="group bs-press flex shrink-0 items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#00796B]"
             >
               {logoFailed ? (
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#141413] text-sm font-extrabold text-white sm:h-9 sm:w-9">
@@ -236,7 +256,7 @@ export default function Navbar() {
                   width={36}
                   height={36}
                   onError={() => setLogoFailed(true)}
-                  className="h-8 w-8 shrink-0 rounded-xl object-cover sm:h-9 sm:w-9"
+                  className="h-8 w-8 shrink-0 rounded-xl object-cover transition-transform duration-150 group-hover:scale-[1.03] sm:h-9 sm:w-9"
                 />
               )}
 
@@ -264,7 +284,7 @@ export default function Navbar() {
               <Link
                 href="/"
                 aria-current={isTopicsHome ? "page" : undefined}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition outline-none focus-visible:ring-2 focus-visible:ring-[#141413] ${
+                className={`bs-press inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[#00796B] ${
                   isTopicsHome
                     ? "bg-[#F0F0EC] text-[#141413]"
                     : "text-[#52524E] hover:bg-[#F7F7F5] hover:text-[#141413]"
@@ -279,22 +299,24 @@ export default function Navbar() {
                   key={label}
                   href={href}
                   referrerPolicy="strict-origin-when-cross-origin"
-                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-[#52524E] transition hover:bg-[#F7F7F5] hover:text-[#141413] outline-none focus-visible:ring-2 focus-visible:ring-[#141413]"
+                  className="group bs-press inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-[#52524E] hover:bg-[#F7F7F5] hover:text-[#141413] outline-none focus-visible:ring-2 focus-visible:ring-[#00796B]"
                 >
-                  <Icon className={`h-3.5 w-3.5 ${iconColor}`} />
+                  <Icon
+                    className={`h-3.5 w-3.5 transition-transform duration-150 group-hover:scale-110 ${iconColor}`}
+                  />
                   {label}
                 </a>
               ))}
             </nav>
           </div>
 
-          {/* Right: Quick Search + Main Site + YouTube-Style Account Menu */}
+          {/* Right: Quick Search + Main Site + Interactive Account Menu */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={handleQuickSearch}
               aria-label="Search topics"
-              className={`flex h-9 w-9 items-center justify-center rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] text-[#52524E] transition hover:border-[#CFCFC8] hover:bg-[#F0F0EC] hover:text-[#141413] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#141413] ${
+              className={`bs-press flex h-9 w-9 items-center justify-center rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] text-[#52524E] hover:border-[#CFCFC8] hover:bg-[#F0F0EC] hover:text-[#141413] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#00796B] ${
                 isTopicsHome ? "md:hidden" : "inline-flex"
               }`}
             >
@@ -304,10 +326,10 @@ export default function Navbar() {
             <a
               href={MAIN_SITE_ORIGIN}
               referrerPolicy="strict-origin-when-cross-origin"
-              className="hidden items-center gap-1.5 rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] px-3 py-2 text-xs font-semibold text-[#141413] transition hover:bg-[#F0F0EC] outline-none focus-visible:ring-2 focus-visible:ring-[#141413] md:inline-flex"
+              className="group bs-press hidden items-center gap-1.5 rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] px-3 py-2 text-xs font-semibold text-[#141413] hover:bg-[#F0F0EC] outline-none focus-visible:ring-2 focus-visible:ring-[#00796B] md:inline-flex"
             >
               <span>Main Site</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-[#6B6B66]" />
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#6B6B66] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
             </a>
 
             {/* Desktop Account Menu */}
@@ -321,7 +343,7 @@ export default function Navbar() {
                     prev === pathname ? null : pathname
                   )
                 }
-                className={`inline-flex h-9 items-center gap-2 rounded-xl border px-2.5 text-xs font-semibold transition cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#141413] ${
+                className={`bs-press inline-flex h-9 items-center gap-2 rounded-xl border px-2.5 text-xs font-semibold cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#00796B] ${
                   auth.authenticated
                     ? "border-[#141413] bg-[#141413] text-white hover:bg-[#2A2A27]"
                     : "border-[#E4E4E0] bg-white text-[#141413] hover:bg-[#F7F7F5]"
@@ -347,7 +369,7 @@ export default function Navbar() {
               </button>
 
               {accountMenuOpen && (
-                <div className="absolute right-0 mt-2 w-72 overflow-hidden rounded-2xl border border-[#E4E4E0] bg-white shadow-[0_12px_32px_rgba(20,20,19,0.12)]">
+                <div className="bs-modal-pop absolute right-0 mt-2 w-72 overflow-hidden rounded-2xl border border-[#E4E4E0] bg-white shadow-[0_12px_32px_rgba(20,20,19,0.12)]">
                   <div className="border-b border-[#EFEFEC] bg-[#FAFAF8] px-4 py-3.5">
                     {auth.authenticated ? (
                       <div className="flex items-center gap-2.5">
@@ -386,7 +408,7 @@ export default function Navbar() {
                     <Link
                       href="/creator-studio"
                       onClick={() => setAccountOpenPath(null)}
-                      className={`flex items-start gap-2.5 rounded-xl px-3 py-2.5 transition ${
+                      className={`bs-press flex items-start gap-2.5 rounded-xl px-3 py-2.5 ${
                         isCreatorStudio
                           ? "bg-[#F0F0EC] text-[#141413]"
                           : "text-[#141413] hover:bg-[#F7F7F5]"
@@ -413,13 +435,13 @@ export default function Navbar() {
                       <Link
                         href={`/creator/${auth.creator_handle}`}
                         onClick={() => setAccountOpenPath(null)}
-                        className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-[#52524E] transition hover:bg-[#F7F7F5] hover:text-[#141413]"
+                        className="group bs-press flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-[#52524E] hover:bg-[#F7F7F5] hover:text-[#141413]"
                       >
                         <span className="inline-flex items-center gap-2">
                           <User className="h-3.5 w-3.5" />
                           Public Educator Profile
                         </span>
-                        <ArrowUpRight className="h-3.5 w-3.5 text-[#7A7A74]" />
+                        <ArrowUpRight className="h-3.5 w-3.5 text-[#7A7A74] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                       </Link>
                     )}
 
@@ -427,7 +449,7 @@ export default function Navbar() {
                       <Link
                         href="/creator-studio"
                         onClick={() => setAccountOpenPath(null)}
-                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-50"
+                        className="bs-press flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-50"
                       >
                         <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
                         Admin Editorial &amp; Payout Desk
@@ -437,13 +459,13 @@ export default function Navbar() {
                     <a
                       href={MAIN_SITE_ORIGIN}
                       referrerPolicy="strict-origin-when-cross-origin"
-                      className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-[#52524E] transition hover:bg-[#F7F7F5] hover:text-[#141413]"
+                      className="group bs-press flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-[#52524E] hover:bg-[#F7F7F5] hover:text-[#141413]"
                     >
                       <span className="inline-flex items-center gap-2">
                         <Home className="h-3.5 w-3.5" />
                         BodhSetu Dashboard
                       </span>
-                      <ArrowUpRight className="h-3.5 w-3.5 text-[#7A7A74]" />
+                      <ArrowUpRight className="h-3.5 w-3.5 text-[#7A7A74] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                     </a>
 
                     <div className="my-1 border-t border-[#EFEFEC]" />
@@ -452,7 +474,7 @@ export default function Navbar() {
                       <button
                         type="button"
                         onClick={handleSignOut}
-                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#6B6B66] transition hover:bg-red-50 hover:text-red-800 cursor-pointer"
+                        className="bs-press flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#6B6B66] hover:bg-red-50 hover:text-red-800 cursor-pointer"
                       >
                         <LogOut className="h-3.5 w-3.5" />
                         Sign Out
@@ -460,7 +482,7 @@ export default function Navbar() {
                     ) : (
                       <a
                         href={googleLoginHref}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#141413] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#2A2A27]"
+                        className="bs-press flex w-full items-center justify-center gap-2 rounded-xl bg-[#141413] px-3 py-2.5 text-xs font-semibold text-white hover:bg-[#2A2A27]"
                       >
                         <LogIn className="h-3.5 w-3.5" />
                         Sign in with Google
@@ -480,7 +502,7 @@ export default function Navbar() {
               onClick={() =>
                 setOpenMenuPath((prev) => (prev === pathname ? null : pathname))
               }
-              className="flex h-9 items-center gap-1.5 rounded-xl border border-[#E4E4E0] bg-white px-2.5 text-[#141413] transition active:scale-[0.98] hover:bg-[#F7F7F5] cursor-pointer md:hidden"
+              className="bs-press flex h-9 items-center gap-1.5 rounded-xl border border-[#E4E4E0] bg-white px-2.5 text-[#141413] hover:bg-[#F7F7F5] cursor-pointer md:hidden"
             >
               {auth.authenticated && !mobileMenuOpen && (
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#141413] text-[10px] font-bold text-white">
@@ -503,13 +525,13 @@ export default function Navbar() {
           <div
             aria-hidden="true"
             onClick={() => setOpenMenuPath(null)}
-            className="absolute inset-0 bg-[#141413]/35 backdrop-blur-[1px]"
+            className="bs-backdrop-fade absolute inset-0 bg-[#141413]/35 backdrop-blur-[1px]"
           />
 
           <nav
             id="mobile-topics-drawer"
             aria-label="Mobile navigation menu"
-            className="relative max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-b border-[#E4E4E0] bg-white px-3.5 pb-5 pt-3.5 shadow-xl"
+            className="bs-fade-up relative max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-b border-[#E4E4E0] bg-white px-3.5 pb-5 pt-3.5 shadow-xl"
           >
             {/* Account & Creator Studio Section */}
             <div className="mb-3 rounded-2xl border border-[#E4E4E0] bg-[#FAFAF8] p-3">
@@ -548,14 +570,14 @@ export default function Navbar() {
                     type="button"
                     onClick={handleSignOut}
                     aria-label="Sign out"
-                    className="rounded-lg border border-[#E4E4E0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#52524E] hover:text-red-700 cursor-pointer"
+                    className="bs-press rounded-lg border border-[#E4E4E0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#52524E] hover:text-red-700 cursor-pointer"
                   >
                     Sign out
                   </button>
                 ) : (
                   <a
                     href={googleLoginHref}
-                    className="shrink-0 rounded-lg bg-[#141413] px-3 py-1.5 text-[11px] font-semibold text-white"
+                    className="bs-press shrink-0 rounded-lg bg-[#141413] px-3 py-1.5 text-[11px] font-semibold text-white"
                   >
                     Sign in
                   </a>
@@ -566,7 +588,7 @@ export default function Navbar() {
                 <Link
                   href="/creator-studio"
                   onClick={() => setOpenMenuPath(null)}
-                  className="flex items-center justify-between rounded-xl bg-[#141413] px-3.5 py-2.5 text-white transition active:scale-[0.99]"
+                  className="group bs-press flex items-center justify-between rounded-xl bg-[#141413] px-3.5 py-2.5 text-white"
                 >
                   <div className="flex items-center gap-2.5">
                     <FileEdit className="h-4 w-4 text-emerald-400 shrink-0" />
@@ -581,17 +603,17 @@ export default function Navbar() {
                       </div>
                     </div>
                   </div>
-                  <ArrowUpRight className="h-4 w-4 text-white/70 shrink-0" />
+                  <ArrowUpRight className="h-4 w-4 text-white/70 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                 </Link>
 
                 {auth.is_creator && auth.creator_handle && (
                   <Link
                     href={`/creator/${auth.creator_handle}`}
                     onClick={() => setOpenMenuPath(null)}
-                    className="flex items-center justify-between rounded-xl border border-[#E4E4E0] bg-white px-3.5 py-2 text-xs font-semibold text-[#141413]"
+                    className="group bs-press flex items-center justify-between rounded-xl border border-[#E4E4E0] bg-white px-3.5 py-2 text-xs font-semibold text-[#141413]"
                   >
                     <span>View My Educator Profile</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-[#6B6B66]" />
+                    <ArrowUpRight className="h-3.5 w-3.5 text-[#6B6B66] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </Link>
                 )}
               </div>
@@ -602,7 +624,7 @@ export default function Navbar() {
               <Link
                 href="/"
                 onClick={() => setOpenMenuPath(null)}
-                className={`flex items-center justify-between rounded-xl border px-3 py-2.5 transition ${
+                className={`bs-press flex items-center justify-between rounded-xl border px-3 py-2.5 ${
                   isTopicsHome
                     ? "border-[#141413] bg-[#F7F7F5] text-[#141413]"
                     : "border-[#E4E4E0] bg-white text-[#141413] hover:bg-[#FAFAF8]"
@@ -629,7 +651,7 @@ export default function Navbar() {
                     key={label}
                     href={href}
                     referrerPolicy="strict-origin-when-cross-origin"
-                    className="flex items-center justify-between rounded-xl border border-[#E4E4E0] bg-white px-3 py-2.5 text-[#141413] transition hover:bg-[#FAFAF8]"
+                    className="group bs-press flex items-center justify-between rounded-xl border border-[#E4E4E0] bg-white px-3 py-2.5 text-[#141413] hover:bg-[#FAFAF8]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
@@ -646,7 +668,7 @@ export default function Navbar() {
                         </div>
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 shrink-0 text-[#7A7A74]" />
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-[#7A7A74] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </a>
                 )
               )}
@@ -656,11 +678,11 @@ export default function Navbar() {
               <a
                 href={MAIN_SITE_ORIGIN}
                 referrerPolicy="strict-origin-when-cross-origin"
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] py-2.5 text-xs font-semibold text-[#141413] transition hover:bg-[#F0F0EC]"
+                className="group bs-press flex w-full items-center justify-center gap-2 rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] py-2.5 text-xs font-semibold text-[#141413] hover:bg-[#F0F0EC]"
               >
                 <Home className="h-3.5 w-3.5 text-[#52524E]" />
                 <span>Go to BodhSetu Main Dashboard</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-[#6B6B66]" />
+                <ArrowUpRight className="h-3.5 w-3.5 text-[#6B6B66] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </a>
             </div>
           </nav>

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
@@ -16,6 +17,7 @@ import {
   FileEdit,
   Globe,
   Layers,
+  RefreshCw,
   Search,
   Server,
   ThumbsUp,
@@ -25,6 +27,8 @@ import {
 const API_BASE = "https://api.bodhsetu.in";
 const SAFE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SAFE_HANDLE_RE = /^[a-z0-9_]{3,28}$/;
+const GUIDES_TIMEOUT_MS = 12000;
+const QUICK_SEARCH_TERMS = ["Compiler", "Cloud", "Maths", "Web", "DSA"] as const;
 
 export interface SafeSubject {
   id: string;
@@ -301,38 +305,88 @@ export default function TopicsExplorer({
   const [guidesLoading, setGuidesLoading] = useState(
     initialArticles === undefined
   );
+  const [guidesError, setGuidesError] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const [brokenAvatars, setBrokenAvatars] = useState<Record<number, boolean>>(
     {}
   );
+
   const coursesRef = useRef<HTMLElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const handleRetryGuides = () => {
+    setGuidesLoading(true);
+    setGuidesError(false);
+    setRetryTick((t) => t + 1);
+  };
 
   // Fetch approved community guides automatically if not pre-supplied via SSR
   useEffect(() => {
     if (initialArticles !== undefined) return;
     let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), GUIDES_TIMEOUT_MS);
 
-    async function loadCommunityGuides() {
+    async function fetchCommunityGuides() {
       try {
         const res = await fetch(`${API_BASE}/api/topics/articles?limit=48`, {
           cache: "no-store",
+          signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled) setGuidesError(true);
+          return;
+        }
         const data = await res.json().catch(() => null);
         if (!cancelled && Array.isArray(data?.articles)) {
           setGuides(data.articles as CommunityGuideCard[]);
+          setGuidesError(false);
         }
       } catch {
-        // Silent fail — never block main subjects catalog
+        if (!cancelled) {
+          setGuidesError(true);
+        }
       } finally {
-        if (!cancelled) setGuidesLoading(false);
+        clearTimeout(timer);
+        if (!cancelled) {
+          setGuidesLoading(false);
+        }
       }
     }
 
-    loadCommunityGuides();
+    fetchCommunityGuides();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, [initialArticles]);
+  }, [initialArticles, retryTick]);
+
+  // Press "/" anywhere (outside inputs) to jump straight into search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if (e.key === "/" && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (
+        e.key === "Escape" &&
+        document.activeElement === searchInputRef.current
+      ) {
+        setQuery("");
+        searchInputRef.current?.blur();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const normalizedQuery = query.trim().slice(0, 80).toLowerCase();
 
@@ -357,6 +411,7 @@ export default function TopicsExplorer({
 
   const filteredSubjects = useMemo(() => {
     return subjects.filter((subject) => {
+      if (!SAFE_SLUG_RE.test(subject.slug)) return false;
       if (activeDepartment && !matchesDepartment(subject, activeDepartment)) {
         return false;
       }
@@ -393,8 +448,9 @@ export default function TopicsExplorer({
   }, [guides, activeDepartment, normalizedQuery, guideSort]);
 
   const handleSelectDepartment = (deptId: string) => {
-    setSelectedDept((prev) => (prev === deptId ? "all" : deptId));
-    if (deptId !== "all" && typeof window !== "undefined") {
+    const next = selectedDept === deptId ? "all" : deptId;
+    setSelectedDept(next);
+    if (next !== "all" && typeof window !== "undefined") {
       requestAnimationFrame(() => {
         coursesRef.current?.scrollIntoView({
           behavior: "smooth",
@@ -403,6 +459,8 @@ export default function TopicsExplorer({
       });
     }
   };
+
+  const hasActiveFilters = Boolean(activeDepartment || normalizedQuery);
 
   return (
     <>
@@ -435,7 +493,7 @@ export default function TopicsExplorer({
               </p>
             </div>
 
-            {/* Instant Search Box (Searches Courses + Community Guides) */}
+            {/* Instant Search Box */}
             <div className="w-full lg:max-w-sm">
               <label htmlFor="topics-search" className="sr-only">
                 Search subjects, guides, and educators
@@ -443,23 +501,28 @@ export default function TopicsExplorer({
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
+                  ref={searchInputRef}
                   id="topics-search"
                   type="search"
                   value={query}
                   maxLength={80}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search Compiler, Cloud, Maths, or author..."
-                  className="w-full rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] py-2.5 pl-10 pr-9 text-base font-medium text-[#141413] placeholder:text-[#7A7A74] outline-none transition focus:border-[#141413] focus:bg-white sm:text-sm"
+                  className="w-full rounded-xl border border-[#E4E4E0] bg-[#FAFAF8] py-2.5 pl-10 pr-12 text-base font-medium text-[#141413] placeholder:text-[#7A7A74] outline-none transition focus:border-[#00796B] focus:bg-white focus:ring-2 focus:ring-teal-600/10 sm:text-sm"
                 />
-                {query && (
+                {query ? (
                   <button
                     type="button"
                     aria-label="Clear search"
                     onClick={() => setQuery("")}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
+                    className="bs-press absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
+                ) : (
+                  <kbd className="pointer-events-none hidden sm:inline-flex items-center absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[#E4E4E0] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#7A7A74]">
+                    /
+                  </kbd>
                 )}
               </div>
             </div>
@@ -469,7 +532,7 @@ export default function TopicsExplorer({
 
       {/* Main Explorer Area */}
       <div className="mx-auto max-w-6xl px-3.5 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-        {/* SECTION 1: GFG-Style Compact 2-Column Mobile Department Tiles */}
+        {/* SECTION 1: Compact 2-Column Mobile Department Tiles */}
         <section id="departments" aria-label="Departments">
           <div className="mb-3.5 flex items-center justify-between gap-2 sm:mb-4">
             <div>
@@ -485,7 +548,7 @@ export default function TopicsExplorer({
               <button
                 type="button"
                 onClick={() => setSelectedDept("all")}
-                className="rounded-lg border border-[#E4E4E0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#141413] hover:bg-[#F7F7F5] transition cursor-pointer shrink-0"
+                className="bs-press rounded-lg border border-[#E4E4E0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#141413] hover:bg-[#F7F7F5] cursor-pointer shrink-0"
               >
                 Show All
               </button>
@@ -504,7 +567,7 @@ export default function TopicsExplorer({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => handleSelectDepartment(dept.id)}
-                  className={`group flex flex-col justify-between rounded-2xl border p-3.5 text-left transition-all duration-150 active:scale-[0.98] cursor-pointer sm:p-4 ${
+                  className={`group bs-press flex flex-col justify-between rounded-2xl border p-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 cursor-pointer sm:p-4 ${
                     dept.surface
                   } ${
                     isSelected
@@ -514,7 +577,7 @@ export default function TopicsExplorer({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div
-                      className={`flex h-8 w-8 items-center justify-center rounded-xl border sm:h-9 sm:w-9 shrink-0 ${dept.iconBox}`}
+                      className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-transform duration-150 group-hover:scale-105 sm:h-9 sm:w-9 shrink-0 ${dept.iconBox}`}
                     >
                       <Icon className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
                     </div>
@@ -538,6 +601,45 @@ export default function TopicsExplorer({
             })}
           </div>
         </section>
+
+        {/* Active Filter Context Bar (Appears only when filtering/searching) */}
+        {hasActiveFilters && (
+          <div className="bs-fade-up mt-5 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-[#6B6B66]">
+              Showing:
+            </span>
+            {activeDepartment && (
+              <button
+                type="button"
+                onClick={() => setSelectedDept("all")}
+                className="bs-press inline-flex items-center gap-1 rounded-lg border border-[#141413] bg-[#141413] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+              >
+                <span>{activeDepartment.shortName}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            {normalizedQuery && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="bs-press inline-flex items-center gap-1 rounded-lg border border-[#E4E4E0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#141413] hover:bg-[#F7F7F5] cursor-pointer"
+              >
+                <span>&ldquo;{query.trim()}&rdquo;</span>
+                <X className="h-3 w-3 text-[#6B6B66]" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedDept("all");
+                setQuery("");
+              }}
+              className="text-[11px] font-semibold text-[#00796B] hover:underline cursor-pointer ml-1"
+            >
+              Reset all
+            </button>
+          </div>
+        )}
 
         {/* SECTION 2: Courses & Subject Roadmaps */}
         <section
@@ -563,110 +665,133 @@ export default function TopicsExplorer({
             </span>
           </div>
 
-          {filteredSubjects.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#D6D6CF] bg-white px-5 py-9 text-center">
-              <p className="text-sm font-bold text-[#141413]">
-                {normalizedQuery
-                  ? `No subjects matched "${query.trim()}"`
-                  : `${activeDepartment?.name || "This track"} courses are being prepared`}
-              </p>
-              <p className="mt-1 text-xs text-[#6B6B66]">
-                {filteredGuides.length > 0
-                  ? `Explore ${filteredGuides.length} approved educator ${
-                      filteredGuides.length === 1 ? "guide" : "guides"
-                    } below.`
-                  : normalizedQuery
-                  ? "Try another keyword like Compiler, Cloud, Web, or Maths."
-                  : "Browse all live subjects right now while new unit-wise courses roll out."}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery("");
-                  setSelectedDept("all");
-                }}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#141413] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A27] transition cursor-pointer"
-              >
-                View All Live Subjects
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
-              {filteredSubjects.map((subject) => {
-                const style =
-                  CARD_ACCENTS[subject.cardColor] || CARD_ACCENTS.blue;
-                const hasTopics = subject.topicCount > 0;
+          <div
+            key={`subj-${selectedDept}-${normalizedQuery}`}
+            className="bs-fade-up"
+          >
+            {filteredSubjects.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#D6D6CF] bg-white px-5 py-9 text-center">
+                <p className="text-sm font-bold text-[#141413]">
+                  {normalizedQuery
+                    ? `No subjects matched "${query.trim()}"`
+                    : `${activeDepartment?.name || "This track"} courses are being prepared`}
+                </p>
+                <p className="mt-1 text-xs text-[#6B6B66]">
+                  {filteredGuides.length > 0
+                    ? `Explore ${filteredGuides.length} approved educator ${
+                        filteredGuides.length === 1 ? "guide" : "guides"
+                      } below.`
+                    : normalizedQuery
+                    ? "Try one of these popular topics or reset your search."
+                    : "Browse all live subjects right now while new unit-wise courses roll out."}
+                </p>
 
-                return (
-                  <Link
-                    key={subject.id}
-                    href={`/${subject.slug}`}
-                    className={`group relative flex flex-col overflow-hidden rounded-2xl border border-[#E4E4E0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] ${style.hoverBorder}`}
-                  >
-                    <div className={`h-1 w-full ${style.topBar}`} />
+                {normalizedQuery && (
+                  <div className="mt-3.5 flex flex-wrap justify-center gap-1.5">
+                    {QUICK_SEARCH_TERMS.map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        onClick={() => setQuery(term)}
+                        className="bs-press rounded-lg border border-[#E4E4E0] bg-[#FAFAF8] px-2.5 py-1 text-[11px] font-semibold text-[#141413] hover:border-[#00796B] hover:text-[#00796B] cursor-pointer"
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
-                    <div className="flex flex-1 flex-col justify-between p-3.5 sm:p-5">
-                      <div>
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span
-                            className={`inline-block max-w-full truncate rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider sm:px-2 sm:text-[10px] ${style.tag}`}
-                          >
-                            {subject.branchTag}
-                          </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setSelectedDept("all");
+                  }}
+                  className="bs-press mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#141413] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A27] cursor-pointer"
+                >
+                  View All Live Subjects
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
+                {filteredSubjects.map((subject) => {
+                  const style =
+                    CARD_ACCENTS[subject.cardColor] || CARD_ACCENTS.blue;
+                  const hasTopics = subject.topicCount > 0;
 
-                          {!hasTopics && (
-                            <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-500 shrink-0">
-                              <Clock className="h-3 w-3" />
-                              Syllabus
+                  return (
+                    <Link
+                      key={subject.id}
+                      href={`/${subject.slug}`}
+                      className={`group bs-press relative flex flex-col overflow-hidden rounded-2xl border border-[#E4E4E0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md ${style.hoverBorder}`}
+                    >
+                      <div className={`h-1 w-full ${style.topBar}`} />
+
+                      <div className="flex flex-1 flex-col justify-between p-3.5 sm:p-5">
+                        <div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span
+                              className={`inline-block max-w-full truncate rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider sm:px-2 sm:text-[10px] ${style.tag}`}
+                            >
+                              {subject.branchTag}
                             </span>
-                          )}
+
+                            {!hasTopics && (
+                              <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-500 shrink-0">
+                                <Clock className="h-3 w-3" />
+                                Syllabus
+                              </span>
+                            )}
+                          </div>
+
+                          <h3 className="mt-2.5 text-[13px] font-bold leading-snug tracking-tight text-slate-950 transition-colors group-hover:text-[#00796B] sm:mt-3 sm:text-base lg:text-lg line-clamp-2">
+                            {subject.title}
+                          </h3>
+
+                          <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-slate-600 sm:text-xs sm:line-clamp-3">
+                            {subject.shortDescription}
+                          </p>
                         </div>
 
-                        <h3 className="mt-2.5 text-[13px] font-bold leading-snug tracking-tight text-slate-950 transition-colors group-hover:text-blue-700 sm:mt-3 sm:text-base lg:text-lg line-clamp-2">
-                          {subject.title}
-                        </h3>
+                        <div className="mt-3.5 sm:mt-5">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2.5 text-[10px] font-medium text-slate-500 tabular-nums sm:pt-3 sm:text-xs">
+                            <span className="inline-flex items-center gap-1">
+                              <Layers className="h-3 w-3 text-slate-400 sm:h-3.5 sm:w-3.5" />
+                              {subject.unitCount}{" "}
+                              {subject.unitCount === 1 ? "Unit" : "Units"}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <BookMarked className="h-3 w-3 text-slate-400 sm:h-3.5 sm:w-3.5" />
+                              {hasTopics
+                                ? `${subject.topicCount} ${
+                                    subject.topicCount === 1
+                                      ? "Topic"
+                                      : "Topics"
+                                  }`
+                                : "Syllabus"}
+                            </span>
+                          </div>
 
-                        <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-slate-600 sm:text-xs sm:line-clamp-3">
-                          {subject.shortDescription}
-                        </p>
+                          <div
+                            className={`mt-2.5 inline-flex items-center gap-1 text-[11px] font-semibold sm:mt-3 sm:text-xs ${style.cta}`}
+                          >
+                            <span>
+                              {hasTopics ? "Start Learning" : "View Syllabus"}
+                            </span>
+                            <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1" />
+                          </div>
+                        </div>
                       </div>
-
-                      <div className="mt-3.5 sm:mt-5">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2.5 text-[10px] font-medium text-slate-500 tabular-nums sm:pt-3 sm:text-xs">
-                          <span className="inline-flex items-center gap-1">
-                            <Layers className="h-3 w-3 text-slate-400 sm:h-3.5 sm:w-3.5" />
-                            {subject.unitCount}{" "}
-                            {subject.unitCount === 1 ? "Unit" : "Units"}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <BookMarked className="h-3 w-3 text-slate-400 sm:h-3.5 sm:w-3.5" />
-                            {hasTopics
-                              ? `${subject.topicCount} ${
-                                  subject.topicCount === 1 ? "Topic" : "Topics"
-                                }`
-                              : "Syllabus"}
-                          </span>
-                        </div>
-
-                        <div
-                          className={`mt-2.5 inline-flex items-center gap-1 text-[11px] font-semibold sm:mt-3 sm:text-xs ${style.cta}`}
-                        >
-                          <span>
-                            {hasTopics ? "Start Learning" : "View Syllabus"}
-                          </span>
-                          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                        </div>
-                      </div>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* SECTION 3: Reviewed Community Study Guides (With Author Attribution & Reads) */}
-        {(guidesLoading || guides.length > 0) && (
+        {/* SECTION 3: Reviewed Community Study Guides */}
+        {(guidesLoading || guidesError || guides.length > 0) && (
           <section
             id="community-guides"
             aria-label="Reviewed Community Study Guides"
@@ -690,7 +815,7 @@ export default function TopicsExplorer({
                   <button
                     type="button"
                     onClick={() => setGuideSort("latest")}
-                    className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    className={`bs-press rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer ${
                       guideSort === "latest"
                         ? "bg-[#141413] text-white"
                         : "text-[#52524E] hover:text-[#141413]"
@@ -701,7 +826,7 @@ export default function TopicsExplorer({
                   <button
                     type="button"
                     onClick={() => setGuideSort("popular")}
-                    className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    className={`bs-press rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer ${
                       guideSort === "popular"
                         ? "bg-[#141413] text-white"
                         : "text-[#52524E] hover:text-[#141413]"
@@ -718,12 +843,38 @@ export default function TopicsExplorer({
                 {Array.from({ length: 3 }).map((_, i) => (
                   <div
                     key={i}
-                    className="h-48 animate-pulse rounded-2xl border border-[#E4E4E0] bg-white"
-                  />
+                    className="rounded-2xl border border-[#E4E4E0] bg-white p-4 sm:p-5 space-y-3"
+                  >
+                    <div className="flex justify-between gap-2">
+                      <div className="h-5 w-28 rounded-md bs-shimmer-light" />
+                      <div className="h-5 w-16 rounded-md bs-shimmer-light" />
+                    </div>
+                    <div className="h-5 w-4/5 rounded bs-shimmer-light" />
+                    <div className="h-3.5 w-full rounded bs-shimmer-light" />
+                    <div className="pt-3 border-t border-[#EFEFEC] flex items-center justify-between">
+                      <div className="h-5 w-24 rounded bs-shimmer-light" />
+                      <div className="h-4 w-12 rounded bs-shimmer-light" />
+                    </div>
+                  </div>
                 ))}
               </div>
+            ) : guidesError && guides.length === 0 ? (
+              <div className="bs-fade-up rounded-2xl border border-[#E4E4E0] bg-white px-5 py-7 text-center">
+                <AlertCircle className="mx-auto h-5 w-5 text-amber-600 mb-2" />
+                <p className="text-xs font-semibold text-[#141413]">
+                  Educator guides abhi load nahi ho paaye.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleRetryGuides}
+                  className="bs-press mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#141413] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2A2A27] cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Retry Loading Guides
+                </button>
+              </div>
             ) : filteredGuides.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#D6D6CF] bg-white px-5 py-8 text-center">
+              <div className="bs-fade-up rounded-2xl border border-dashed border-[#D6D6CF] bg-white px-5 py-8 text-center">
                 <p className="text-sm font-bold text-[#141413]">
                   No educator guides matched this filter yet
                 </p>
@@ -734,14 +885,17 @@ export default function TopicsExplorer({
                 </p>
                 <Link
                   href="/creator-studio"
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#141413] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A27] transition"
+                  className="bs-press mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#141413] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A27]"
                 >
                   <FileEdit className="h-3.5 w-3.5" />
                   Write a Guide
                 </Link>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
+              <div
+                key={`guides-${selectedDept}-${guideSort}-${normalizedQuery}`}
+                className="bs-fade-up grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4"
+              >
                 {filteredGuides.map((guide) => {
                   const diffClass =
                     DIFFICULTY_STYLES[guide.difficulty] ||
@@ -762,7 +916,7 @@ export default function TopicsExplorer({
                   return (
                     <article
                       key={guide.id}
-                      className="group flex flex-col justify-between rounded-2xl border border-[#E4E4E0] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all hover:-translate-y-0.5 hover:border-[#141413] hover:shadow-md"
+                      className="group flex flex-col justify-between rounded-2xl border border-[#E4E4E0] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#00796B] hover:shadow-md"
                     >
                       <div>
                         {/* Subject + Difficulty Pills */}
@@ -785,7 +939,7 @@ export default function TopicsExplorer({
                           href={`/guide/${guide.slug}`}
                           className="mt-3 block outline-none focus-visible:underline"
                         >
-                          <h3 className="text-sm font-bold leading-snug text-[#141413] transition-colors group-hover:text-emerald-900 sm:text-base line-clamp-2">
+                          <h3 className="text-sm font-bold leading-snug text-[#141413] transition-colors group-hover:text-[#00796B] sm:text-base line-clamp-2">
                             {guide.title}
                           </h3>
                           {guide.summary && (
@@ -840,10 +994,10 @@ export default function TopicsExplorer({
 
                           <Link
                             href={`/guide/${guide.slug}`}
-                            className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-[#141413] hover:text-emerald-900"
+                            className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-[#141413] hover:text-[#00796B]"
                           >
                             Read
-                            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                            <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1" />
                           </Link>
                         </div>
 
@@ -868,7 +1022,7 @@ export default function TopicsExplorer({
               </div>
             )}
 
-            {/* Subtle, Editorial Educator Callout */}
+            {/* Subtle Editorial Educator Callout */}
             <div className="mt-6 flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#E4E4E0] bg-white px-4 py-4 sm:flex-row sm:items-center sm:px-5">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-[#141413] sm:text-sm">
@@ -881,11 +1035,11 @@ export default function TopicsExplorer({
               </div>
               <Link
                 href="/creator-studio"
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#141413] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#2A2A27]"
+                className="group bs-press inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#141413] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2A2A27]"
               >
                 <FileEdit className="h-3.5 w-3.5" />
                 <span>Open Creator Studio</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-white/75" />
+                <ArrowUpRight className="h-3.5 w-3.5 text-white/75 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </Link>
             </div>
           </section>
