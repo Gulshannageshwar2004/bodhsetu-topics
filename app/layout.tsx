@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import TopProgressBar from "./components/TopProgressBar";
+import BodhSetuAIButton from "./components/BodhSetuAIButton";
 import "./globals.css";
 
 const inter = Inter({
@@ -64,6 +65,7 @@ export default function RootLayout({
       >
         <TopProgressBar />
         {children}
+        <BodhSetuAIButton />
       </body>
     </html>
   );
